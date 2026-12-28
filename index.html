@@ -402,9 +402,13 @@
 
         <!-- Editor Form -->
         <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
-          <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center justify-between mb-2">
             <h2 class="text-sm font-bold text-slate-900">Input / Edit Data Amplop</h2>
-            <button id="btn-reset-form" type="button" class="text-xs text-slate-500 hover:text-slate-800 font-medium">Kosongkan Form</button>
+            <button id="btn-reset-form" type="button" class="text-xs text-slate-500 hover:text-slate-800 font-medium">Kosongkan / Buat Baru</button>
+          </div>
+          <div id="edit-mode-banner" class="hidden items-center justify-between gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 mb-3 text-xs text-blue-800">
+            <span id="edit-mode-text" class="font-semibold">Mode Edit: menimpa baris yang dipilih</span>
+            <button id="btn-cancel-edit" type="button" class="px-2 py-0.5 rounded-md bg-white border border-blue-300 text-blue-700 hover:bg-blue-100 font-semibold text-[11px] transition">Batal Edit</button>
           </div>
           <form id="envelope-form" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div class="sm:col-span-2">
@@ -488,7 +492,10 @@
             </div>
 
             <div>
-              <label for="f-status" class="block text-xs font-semibold text-slate-700 mb-1">Status (Kolom G)</label>
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <label for="f-status" class="block text-xs font-semibold text-slate-700">Status (Kolom G)</label>
+                <button id="btn-quick-balik" type="button" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition">+ BALIK Hari Ini</button>
+              </div>
               <input id="f-status" type="text" placeholder="Kosong / BALIK DD/MM/YYYY" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
             </div>
 
@@ -1106,6 +1113,25 @@ function doPost(e) {
       return jsonOut({ ok: true, updated: updated });
     }
 
+    if (p.action === 'updateRow' && p.rowIndex) {
+      const shName = String(p.tab || p.sheet || 'DES').toUpperCase();
+      const sh = ss.getSheetByName(shName);
+      if (!sh) return jsonOut({ ok: false, error: 'Tab tidak ditemukan: ' + shName });
+      const row = Number(p.rowIndex);
+      sh.getRange(row, 1, 1, 9).setValues([[
+        p.nomor || '',
+        p.nama || '',
+        p.alamat || '',
+        p.tglTu || '',
+        p.tglKirim || '',
+        p.layanan || 'POS',
+        p.status || '',
+        p.resi || '',
+        p.resi2 || ''
+      ]]);
+      return jsonOut({ ok: true, updated: true, rowIndex: row, sheet: shName });
+    }
+
     const name = String(p.sheet || 'DES').toUpperCase();
     const sheet = ss.getSheetByName(name === 'ALL' ? 'DES' : name) || ss.getSheets()[0];
 
@@ -1187,7 +1213,8 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         showGuides: true,
         preset: 'dinas',
         localDb: {},
-        kotaManual: false
+        kotaManual: false,
+        editingTarget: null
       };
 
       function switchView(name) {
@@ -1511,7 +1538,34 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         document.getElementById('prev-kota').textContent = kota;
       }
 
+      function updateEditModeUI() {
+        const banner = document.getElementById('edit-mode-banner');
+        const txt = document.getElementById('edit-mode-text');
+        const btn = document.getElementById('btn-save');
+        if (!banner || !txt || !btn) return;
+        if (state.editingTarget && state.editingTarget.rowIndex) {
+          banner.classList.remove('hidden');
+          banner.classList.add('flex');
+          txt.textContent = 'Mode Edit: menimpa baris #' + state.editingTarget.rowIndex + ' (Tab ' + state.editingTarget.tab + ')';
+          btn.textContent = 'Simpan Perubahan (Timpa)';
+        } else {
+          banner.classList.add('hidden');
+          banner.classList.remove('flex');
+          btn.textContent = 'Simpan ke Database';
+        }
+      }
+
       function fillForm(rec) {
+        if (rec && rec.rowIndex) {
+          state.editingTarget = {
+            rowIndex: rec.rowIndex,
+            tab: rec.tab || (state.month === 'ALL' ? 'DES' : state.month),
+            resi2: rec.resi2 || ''
+          };
+        } else {
+          state.editingTarget = null;
+        }
+        updateEditModeUI();
         document.getElementById('f-nomor').value = rec.nomor || '';
         document.getElementById('f-nama').value = rec.nama || '';
         document.getElementById('f-alamat').value = rec.alamat || '';
@@ -1744,8 +1798,11 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
       }
 
       async function saveRecord(andPrint) {
+        const isEdit = Boolean(state.editingTarget && state.editingTarget.rowIndex);
+        const targetTab = isEdit ? state.editingTarget.tab : (state.month === 'ALL' ? 'DES' : state.month);
         const rec = {
-          rowIndex: Date.now(),
+          tab: targetTab,
+          rowIndex: isEdit ? state.editingTarget.rowIndex : Date.now(),
           nomor: document.getElementById('f-nomor').value.trim(),
           nama: document.getElementById('f-nama').value.trim(),
           alamat: document.getElementById('f-alamat').value.trim(),
@@ -1755,7 +1812,7 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
           layanan: document.getElementById('f-layanan').value,
           status: document.getElementById('f-status').value.trim(),
           resi: document.getElementById('f-resi').value.trim(),
-          resi2: ''
+          resi2: isEdit ? (state.editingTarget.resi2 || '') : ''
         };
 
         if (!rec.nomor || !rec.nama || !rec.alamat) {
@@ -1764,37 +1821,58 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         }
 
         if (state.apiUrl) {
+          const btn = document.getElementById('btn-save');
           try {
-            const btn = document.getElementById('btn-save');
             btn.disabled = true;
-            btn.textContent = 'Menyimpan...';
+            btn.textContent = isEdit ? 'Menimpa baris...' : 'Menyimpan...';
+            const bodyPayload = isEdit
+              ? { action: 'updateRow', year: state.year, tab: targetTab, sheet: targetTab, ...rec }
+              : { year: state.year, sheet: targetTab, ...rec };
             const res = await fetch(state.apiUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify({ year: state.year, sheet: state.month === 'ALL' ? 'DES' : state.month, ...rec })
+              body: JSON.stringify(bodyPayload)
             });
             const json = await res.json();
-            btn.disabled = false;
-            btn.textContent = 'Simpan ke Database';
             if (!json.ok) throw new Error(json.error || 'Gagal menyimpan ke Google Sheets');
-            rec.rowIndex = json.rowIndex || rec.rowIndex;
-            state.records.unshift(rec);
+
+            if (isEdit) {
+              const idx = state.records.findIndex(r => Number(r.rowIndex) === Number(rec.rowIndex) && String(r.tab || targetTab) === String(targetTab));
+              if (idx !== -1) state.records[idx] = { ...state.records[idx], ...rec };
+              showToast('Berhasil menimpa baris #' + rec.rowIndex + ' (Tab ' + targetTab + ') di Google Sheets!');
+            } else {
+              rec.rowIndex = json.rowIndex || rec.rowIndex;
+              state.records.unshift(rec);
+              showToast('Surat baru ditambahkan ke Google Sheets (tab ' + targetTab + ')!');
+            }
             renderRecords();
-            showToast('Data tersimpan ke Google Sheets (tab ' + state.month + ')!');
+            renderFullTable();
+            if (state.view === 'tj103') { renderTjRecordList(); renderTjPreview(); }
           } catch (err) {
-            const btn = document.getElementById('btn-save');
-            btn.disabled = false;
-            btn.textContent = 'Simpan ke Database';
             showToast('Gagal simpan ke Sheets: ' + err.message, true);
             return;
+          } finally {
+            btn.disabled = false;
+            updateEditModeUI();
           }
         } else {
-          if (!state.localDb[state.month]) state.localDb[state.month] = [];
-          state.localDb[state.month].unshift(rec);
+          if (isEdit) {
+            const idx = state.records.findIndex(r => Number(r.rowIndex) === Number(rec.rowIndex));
+            if (idx !== -1) state.records[idx] = { ...state.records[idx], ...rec };
+            const localArr = state.localDb[targetTab] || [];
+            const lidx = localArr.findIndex(r => Number(r.rowIndex) === Number(rec.rowIndex));
+            if (lidx !== -1) localArr[lidx] = { ...localArr[lidx], ...rec };
+            showToast('Mode Demo: baris #' + rec.rowIndex + ' berhasil ditimpa.');
+          } else {
+            if (!state.localDb[targetTab]) state.localDb[targetTab] = [];
+            state.localDb[targetTab].unshift(rec);
+            state.records.unshift(rec);
+            showToast('Mode Demo: surat baru ditambahkan ke tab ' + targetTab + '.');
+          }
           writeStore(STORAGE_KEY_LOCAL, state.localDb);
-          state.records.unshift(rec);
           renderRecords();
-          showToast('Tersimpan di mode demo lokal (tab ' + state.month + ').');
+          renderFullTable();
+          if (state.view === 'tj103') { renderTjRecordList(); renderTjPreview(); }
         }
 
         if (andPrint) {
@@ -2440,10 +2518,22 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
           document.getElementById('f-tgl-tu').value = todayDDMMYYYY();
           document.getElementById('f-tgl-kirim').value = todayDDMMYYYY();
           state.activeKey = null;
+          state.editingTarget = null;
           state.kotaManual = false;
+          updateEditModeUI();
           setKotaBadge('auto', 'Menunggu alamat...');
           updatePreviewFromForm();
           renderRecords();
+        });
+
+        document.getElementById('btn-cancel-edit').addEventListener('click', () => {
+          document.getElementById('btn-reset-form').click();
+          showToast('Beralih ke mode tambah surat baru.');
+        });
+
+        document.getElementById('btn-quick-balik').addEventListener('click', () => {
+          document.getElementById('f-status').value = 'BALIK ' + todayDDMMYYYY();
+          showToast('Status diisi: BALIK ' + todayDDMMYYYY());
         });
 
         document.getElementById('tab-btn-print').addEventListener('click', () => switchView('print'));
