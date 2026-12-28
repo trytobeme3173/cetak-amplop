@@ -402,9 +402,12 @@
 
         <!-- Editor Form -->
         <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
-          <div class="flex items-center justify-between mb-2">
-            <h2 class="text-sm font-bold text-slate-900">Input / Edit Data Amplop</h2>
-            <button id="btn-reset-form" type="button" class="text-xs text-slate-500 hover:text-slate-800 font-medium">Kosongkan / Buat Baru</button>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h2 class="text-sm font-bold text-slate-900">Input / Edit / Hapus Data</h2>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-reset-form" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-semibold transition">+ Buat Baru</button>
+              <button id="btn-delete-current" type="button" class="hidden px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold transition">Hapus</button>
+            </div>
           </div>
           <div id="edit-mode-banner" class="hidden items-center justify-between gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 mb-3 text-xs text-blue-800">
             <span id="edit-mode-text" class="font-semibold">Mode Edit: menimpa baris yang dipilih</span>
@@ -510,6 +513,9 @@
               </button>
               <button type="button" id="btn-save-and-print" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition">
                 Simpan &amp; Cetak
+              </button>
+              <button type="button" id="btn-delete-form" class="hidden px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-sm font-semibold transition">
+                Hapus Data
               </button>
             </div>
           </form>
@@ -1093,7 +1099,7 @@ function doGet(e) {
   }
 }
 
-// Tambah baris baru ATAU update No. Resi massal (header Content-Type: text/plain;charset=utf-8)
+// CRUD Data: Buat (createRow/default), Edit/Timpa (updateRow), Hapus (deleteRow), & Update Resi Massal
 function doPost(e) {
   try {
     const p = JSON.parse(e.postData.contents);
@@ -1113,11 +1119,15 @@ function doPost(e) {
       return jsonOut({ ok: true, updated: updated });
     }
 
+    // EDIT / TIMPA BARIS YANG ADA
     if (p.action === 'updateRow' && p.rowIndex) {
       const shName = String(p.tab || p.sheet || 'DES').toUpperCase();
       const sh = ss.getSheetByName(shName);
       if (!sh) return jsonOut({ ok: false, error: 'Tab tidak ditemukan: ' + shName });
       const row = Number(p.rowIndex);
+      if (row < 2 || row > sh.getLastRow()) {
+        return jsonOut({ ok: false, error: 'Nomor baris tidak valid: ' + row });
+      }
       sh.getRange(row, 1, 1, 9).setValues([[
         p.nomor || '',
         p.nama || '',
@@ -1131,6 +1141,21 @@ function doPost(e) {
       ]]);
       return jsonOut({ ok: true, updated: true, rowIndex: row, sheet: shName });
     }
+
+    // HAPUS BARIS DARI SPREADSHEET
+    if (p.action === 'deleteRow' && p.rowIndex) {
+      const shName = String(p.tab || p.sheet || 'DES').toUpperCase();
+      const sh = ss.getSheetByName(shName);
+      if (!sh) return jsonOut({ ok: false, error: 'Tab tidak ditemukan: ' + shName });
+      const row = Number(p.rowIndex);
+      if (row < 2 || row > sh.getLastRow()) {
+        return jsonOut({ ok: false, error: 'Nomor baris tidak valid atau header tidak boleh dihapus: ' + row });
+      }
+      sh.deleteRow(row);
+      return jsonOut({ ok: true, deleted: true, rowIndex: row, sheet: shName });
+    }
+
+    // BUAT BARIS BARU (action: 'createRow' atau default)
 
     const name = String(p.sheet || 'DES').toUpperCase();
     const sheet = ss.getSheetByName(name === 'ALL' ? 'DES' : name) || ss.getSheets()[0];
@@ -1314,6 +1339,7 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
               '<td class="px-3 py-2.5 whitespace-nowrap text-right">' +
                 '<div class="inline-flex items-center gap-1">' +
                   '<button type="button" data-tbl-edit="' + idx + '" class="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[10px]">Edit</button>' +
+                  '<button type="button" data-tbl-del="' + idx + '" class="px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[10px]">Hapus</button>' +
                   '<button type="button" data-tbl-print="' + idx + '" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[10px]">Cetak</button>' +
                 '</div>' +
               '</td>' +
@@ -1328,6 +1354,14 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
             fillForm(r);
             switchView('print');
             showToast('Data dimuat ke pratinjau amplop.');
+          });
+        });
+
+        tbody.querySelectorAll('button[data-tbl-del]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const r = filtered[Number(btn.getAttribute('data-tbl-del'))];
+            if (!r) return;
+            deleteRecord(r);
           });
         });
 
@@ -1542,16 +1576,22 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         const banner = document.getElementById('edit-mode-banner');
         const txt = document.getElementById('edit-mode-text');
         const btn = document.getElementById('btn-save');
+        const btnDelTop = document.getElementById('btn-delete-current');
+        const btnDelForm = document.getElementById('btn-delete-form');
         if (!banner || !txt || !btn) return;
         if (state.editingTarget && state.editingTarget.rowIndex) {
           banner.classList.remove('hidden');
           banner.classList.add('flex');
           txt.textContent = 'Mode Edit: menimpa baris #' + state.editingTarget.rowIndex + ' (Tab ' + state.editingTarget.tab + ')';
           btn.textContent = 'Simpan Perubahan (Timpa)';
+          if (btnDelTop) btnDelTop.classList.remove('hidden');
+          if (btnDelForm) btnDelForm.classList.remove('hidden');
         } else {
           banner.classList.add('hidden');
           banner.classList.remove('flex');
           btn.textContent = 'Simpan ke Database';
+          if (btnDelTop) btnDelTop.classList.add('hidden');
+          if (btnDelForm) btnDelForm.classList.add('hidden');
         }
       }
 
@@ -1637,10 +1677,16 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
                 '</div>' +
                 '<div class="text-xs font-semibold text-slate-800 line-clamp-1">' + escapeHtml(rec.nama) + '</div>' +
                 '<div class="text-[11px] text-slate-500 line-clamp-2">' + escapeHtml(rec.alamat) + '</div>' +
-                '<div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-400 pt-0.5">' +
-                  (rec.tglKirim ? '<span>Kirim: ' + escapeHtml(rec.tglKirim) + '</span>' : '') +
-                  (rec.resi ? '<span>Resi: ' + escapeHtml(rec.resi) + '</span>' : '') +
-                  '<span class="font-semibold text-slate-600">' + escapeHtml(rec.kota || detectCity(rec.alamat)) + '</span>' +
+                '<div class="flex flex-wrap items-center justify-between gap-2 pt-1">' +
+                  '<div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-slate-400">' +
+                    (rec.tglKirim ? '<span>Kirim: ' + escapeHtml(rec.tglKirim) + '</span>' : '') +
+                    (rec.resi ? '<span>Resi: ' + escapeHtml(rec.resi) + '</span>' : '') +
+                    '<span class="font-semibold text-slate-600">' + escapeHtml(rec.kota || detectCity(rec.alamat)) + '</span>' +
+                  '</div>' +
+                  '<div class="flex items-center gap-1 shrink-0">' +
+                    '<button type="button" data-card-edit="' + escapeHtml(key) + '" class="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold">Edit</button>' +
+                    '<button type="button" data-card-del="' + escapeHtml(key) + '" class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-semibold">Hapus</button>' +
+                  '</div>' +
                 '</div>' +
               '</div>' +
             '</div>'
@@ -1650,13 +1696,36 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         // Bind events
         list.querySelectorAll('.record-card').forEach((card) => {
           card.addEventListener('click', (e) => {
-            if (e.target && e.target.matches('input[type="checkbox"]')) return;
+            if (e.target && (e.target.matches('input[type="checkbox"]') || e.target.closest('button[data-card-edit]') || e.target.closest('button[data-card-del]'))) return;
             const key = card.getAttribute('data-key');
             const rec = filtered.find((r, i) => makeKey(r, i) === key);
             if (!rec) return;
             state.activeKey = key;
             fillForm(rec);
             renderRecords();
+          });
+        });
+
+        list.querySelectorAll('button[data-card-edit]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const key = btn.getAttribute('data-card-edit');
+            const rec = filtered.find((r, i) => makeKey(r, i) === key);
+            if (!rec) return;
+            state.activeKey = key;
+            fillForm(rec);
+            renderRecords();
+            showToast('Mode Edit aktif untuk baris #' + (rec.rowIndex || '-') + '.');
+          });
+        });
+
+        list.querySelectorAll('button[data-card-del]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const key = btn.getAttribute('data-card-del');
+            const rec = filtered.find((r, i) => makeKey(r, i) === key);
+            if (!rec) return;
+            deleteRecord(rec);
           });
         });
 
@@ -1797,6 +1866,53 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         window.print();
       }
 
+      async function deleteRecord(rec) {
+        if (!rec || !rec.rowIndex) {
+          showToast('Pilih surat yang sudah tersimpan terlebih dahulu untuk dihapus.', true);
+          return;
+        }
+        const targetTab = rec.tab || (state.month === 'ALL' ? 'DES' : state.month);
+        const label = (rec.nomor || '(Tanpa Nomor)') + ' — ' + (rec.nama || '');
+        const ok = window.confirm('Yakin hapus data ini dari Tab ' + targetTab + ' (baris #' + rec.rowIndex + ')?\n\n' + label + '\n\nTindakan ini tidak dapat dibatalkan.');
+        if (!ok) return;
+
+        if (state.apiUrl) {
+          try {
+            const res = await fetch(state.apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({
+                action: 'deleteRow',
+                year: state.year,
+                tab: targetTab,
+                sheet: targetTab,
+                rowIndex: rec.rowIndex
+              })
+            });
+            const json = await res.json();
+            if (!json.ok) throw new Error(json.error || 'Gagal menghapus baris di Google Sheets');
+            await loadData();
+            showToast('Berhasil menghapus baris #' + rec.rowIndex + ' (Tab ' + targetTab + ') dari Google Sheets.');
+          } catch (err) {
+            showToast('Gagal hapus di Sheets: ' + err.message, true);
+            return;
+          }
+        } else {
+          state.records = state.records.filter(r => !(Number(r.rowIndex) === Number(rec.rowIndex) && String(r.tab || targetTab) === String(targetTab)));
+          if (state.localDb[targetTab]) {
+            state.localDb[targetTab] = state.localDb[targetTab].filter(r => Number(r.rowIndex) !== Number(rec.rowIndex));
+          }
+          renderRecords();
+          renderFullTable();
+          if (state.view === 'tj103') { renderTjRecordList(); renderTjPreview(); }
+          showToast('Mode Demo: baris #' + rec.rowIndex + ' berhasil dihapus.');
+        }
+
+        if (state.editingTarget && Number(state.editingTarget.rowIndex) === Number(rec.rowIndex) && String(state.editingTarget.tab) === String(targetTab)) {
+          document.getElementById('btn-reset-form').click();
+        }
+      }
+
       async function saveRecord(andPrint) {
         const isEdit = Boolean(state.editingTarget && state.editingTarget.rowIndex);
         const targetTab = isEdit ? state.editingTarget.tab : (state.month === 'ALL' ? 'DES' : state.month);
@@ -1827,7 +1943,7 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
             btn.textContent = isEdit ? 'Menimpa baris...' : 'Menyimpan...';
             const bodyPayload = isEdit
               ? { action: 'updateRow', year: state.year, tab: targetTab, sheet: targetTab, ...rec }
-              : { year: state.year, sheet: targetTab, ...rec };
+              : { action: 'createRow', year: state.year, tab: targetTab, sheet: targetTab, ...rec };
             const res = await fetch(state.apiUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -2529,6 +2645,23 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         document.getElementById('btn-cancel-edit').addEventListener('click', () => {
           document.getElementById('btn-reset-form').click();
           showToast('Beralih ke mode tambah surat baru.');
+        });
+
+        ['btn-delete-current', 'btn-delete-form'].forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener('click', () => {
+            if (!state.editingTarget || !state.editingTarget.rowIndex) return;
+            const targetTab = state.editingTarget.tab;
+            const rec = state.records.find(r => Number(r.rowIndex) === Number(state.editingTarget.rowIndex) && String(r.tab || targetTab) === String(targetTab))
+              || {
+                rowIndex: state.editingTarget.rowIndex,
+                tab: targetTab,
+                nomor: document.getElementById('f-nomor').value.trim(),
+                nama: document.getElementById('f-nama').value.trim()
+              };
+            deleteRecord(rec);
+          });
         });
 
         document.getElementById('btn-quick-balik').addEventListener('click', () => {
