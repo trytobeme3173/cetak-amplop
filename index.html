@@ -320,13 +320,6 @@
           Masuk
         </button>
 
-        <details id="login-api-details" class="pt-1 border-t border-slate-100">
-          <summary class="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer select-none">Pengaturan URL Apps Script</summary>
-          <div class="mt-2 space-y-1.5">
-            <input id="login-api-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
-            <p class="text-[10px] text-slate-400">Login diverifikasi langsung lewat server Google Apps Script agar password tidak tersimpan di halaman publik.</p>
-          </div>
-        </details>
       </form>
     </div>
   </div>
@@ -2971,10 +2964,6 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         const shellEl = document.getElementById('app-shell');
         if (shellEl) shellEl.classList.add('hidden');
         if (loginEl) loginEl.classList.remove('hidden');
-        const urlInput = document.getElementById('login-api-url');
-        if (urlInput) urlInput.value = state.apiUrl || '';
-        const details = document.getElementById('login-api-details');
-        if (details && !state.apiUrl) details.open = true;
       }
 
       function setupAuthGate() {
@@ -3014,13 +3003,10 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
             const username = document.getElementById('login-username').value.trim();
             const password = passInput.value;
             const remember = document.getElementById('login-remember').checked;
-            const urlInput = document.getElementById('login-api-url');
-            const apiUrl = (urlInput && urlInput.value.trim()) ? urlInput.value.trim() : (state.apiUrl || '');
+            const apiUrl = state.apiUrl || readStore(STORAGE_KEY_API, '');
 
             if (!apiUrl) {
-              const details = document.getElementById('login-api-details');
-              if (details) details.open = true;
-              setLoginError('Isi URL Google Apps Script terlebih dahulu di Pengaturan URL Apps Script.');
+              setLoginError('URL Google Apps Script belum tersimpan di perangkat ini.');
               return;
             }
 
