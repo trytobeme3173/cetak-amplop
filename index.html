@@ -73,17 +73,17 @@
        Address column starts at ~35.4 + 22.5 + 84.4 = ~142.3mm, width ~112.5mm */
     .env-no {
       position: absolute;
-      left: 12mm;
-      top: 47mm;
-      width: 80mm;
+      left: 20mm;
+      top: 58mm;
+      width: 76mm;
       word-break: break-word;
     }
 
     .env-to {
       position: absolute;
-      left: 96mm;
-      top: 47mm;
-      width: 132mm;
+      left: 102mm;
+      top: 58mm;
+      width: 120mm;
     }
 
     /* Screen-only visual hint for Kop Surat area (0 - 40 mm) */
@@ -892,7 +892,7 @@
 
       const STORAGE_KEY_API = 'amplop_kantah_api_url';
       const STORAGE_KEY_LOCAL = 'amplop_kantah_local_db_v1';
-      const STORAGE_KEY_CAL = 'amplop_kantah_calibration_v2';
+      const STORAGE_KEY_CAL = 'amplop_kantah_calibration_v3';
 
       // Sample rows grounded directly in the user's "Pengiriman Surat 2026" spreadsheet
       const SAMPLE_DATA = {
@@ -1124,6 +1124,55 @@ function doPost(e) {
     return jsonOut({ ok: true, rowIndex: sheet.getLastRow(), sheet: sheet.getName() });
   } catch (err) {
     return jsonOut({ ok: false, error: err.message });
+  }
+}
+
+/**
+ * Mencari nama Kota/Kabupaten dari Google Maps berdasarkan Alamat Penerima
+ * Format: Bahasa Indonesia, Huruf KAPITAL, khusus Jakarta tanpa kata "KOTA"
+ * @param {string} alamatPenerima Teks alamat lengkap penerima
+ * @return Nama Kota atau Kabupaten
+ * @customfunction
+ */
+function CARI_KOTA_GOOGLE(alamatPenerima) {
+  if (!alamatPenerima) return "";
+  try {
+    // Meminta hasil geocode langsung dalam bahasa Indonesia (language: 'id')
+    var response = Maps.newGeocoder().setLanguage('id').geocode(alamatPenerima);
+    
+    if (response.status === 'OK' && response.results.length > 0) {
+      var addressComponents = response.results[0].address_components;
+      for (var i = 0; i < addressComponents.length; i++) {
+        var types = addressComponents[i].types;
+        // Mencari level Kota / Kabupaten (administrative_area_level_2)
+        if (types.indexOf('administrative_area_level_2') !== -1) {
+          var namaKota = addressComponents[i].long_name;
+          
+          // Terjemahkan otomatis ke Bahasa Indonesia jika masih ada istilah Bahasa Inggris (misal: City)
+          namaKota = LanguageApp.translate(namaKota, '', 'id');
+          
+          // Ubah ke KAPITAL
+          namaKota = namaKota.toUpperCase();
+          
+          // Ubah istilah serapan/terjemahan standar ke format Indonesia resmi
+          namaKota = namaKota.replace("REGENCY", "KABUPATEN")
+                             .replace("CITY", "KOTA");
+          
+          // Kondisi khusus wilayah Jakarta: Hapus kata "KOTA"
+          if (namaKota.indexOf("JAKARTA") !== -1) {
+            namaKota = namaKota.replace("KOTA ADM. ", "")
+                               .replace("KOTA ADMINISTRATIVE ", "")
+                               .replace("KOTA ADMINISTRASI ", "")
+                               .replace("KOTA ", "");
+          }
+          
+          return namaKota.trim();
+        }
+      }
+    }
+    return "TIDAK DITEMUKAN";
+  } catch (e) {
+    return "ERROR: " + e.message;
   }
 }`;
 
