@@ -1,0 +1,2579 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cetak Amplop Persuratan — Database Google Sheets</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    :root {
+      --env-w: 240mm;
+      --env-h: 110mm;
+      --offset-x: 0mm;
+      --offset-y: 0mm;
+      --env-font-size: 10pt;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f4f6f9;
+      color: #1e293b;
+    }
+
+    .env-font {
+      font-family: 'Book Antiqua', Palatino, 'Palatino Linotype', Georgia, 'Times New Roman', serif;
+      font-size: var(--env-font-size);
+      font-weight: 700;
+      line-height: 1.15;
+      color: #000000;
+    }
+
+    /* Scaled visual preview container */
+    .env-preview-wrap {
+      overflow-x: auto;
+      padding: 12px;
+      background: #e2e8f0;
+      border-radius: 12px;
+    }
+
+    .env-paper {
+      position: relative;
+      width: 240mm;
+      height: 110mm;
+      background: #ffffff;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+      margin: 0 auto;
+      overflow: hidden;
+      box-sizing: border-box;
+      transform-origin: top left;
+    }
+
+    .env-paper.preset-dl {
+      width: 220mm;
+      height: 110mm;
+    }
+
+    .env-paper.preset-c5 {
+      width: 229mm;
+      height: 162mm;
+    }
+
+    .env-content-layer {
+      position: absolute;
+      inset: 0;
+      transform: translate(var(--offset-x), var(--offset-y));
+    }
+
+    /* Coordinates extracted from ALAMAT SURAT PRINTER 2022 Edit.docx:
+       Section 0: 317.5mm x 110.0mm landscape
+       Table tblpX=2006 twips (~35.4mm) + col0 (22.5mm) = ~57.9mm
+       Address column starts at ~35.4 + 22.5 + 84.4 = ~142.3mm, width ~112.5mm */
+    .env-no {
+      position: absolute;
+      left: 12mm;
+      top: 47mm;
+      width: 80mm;
+      word-break: break-word;
+    }
+
+    .env-to {
+      position: absolute;
+      left: 96mm;
+      top: 47mm;
+      width: 132mm;
+    }
+
+    /* Screen-only visual hint for Kop Surat area (0 - 40 mm) */
+    .env-kop-zone {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 40mm;
+      background: rgba(180, 130, 70, 0.08);
+      border-bottom: 1.5px double rgba(120, 80, 40, 0.45);
+      pointer-events: none;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 1.5mm;
+      font-family: 'Inter', sans-serif;
+      font-size: 7pt;
+      font-weight: 600;
+      color: rgba(120, 80, 40, 0.65);
+      letter-spacing: 0.04em;
+    }
+
+    .env-paper.preset-dl .env-no {
+      left: 12mm;
+      top: 32mm;
+      width: 72mm;
+      white-space: normal;
+      font-size: 9.5pt;
+    }
+
+    .env-paper.preset-dl .env-to {
+      left: 88mm;
+      top: 38mm;
+      width: 118mm;
+      font-size: 10pt;
+    }
+
+    .env-paper.preset-c5 .env-no {
+      left: 22mm;
+      top: 52mm;
+      width: 82mm;
+    }
+
+    .env-paper.preset-c5 .env-to {
+      left: 98mm;
+      top: 66mm;
+      width: 112mm;
+    }
+
+    .env-city {
+      text-align: center;
+      text-decoration: underline;
+      text-transform: uppercase;
+      margin-top: 8px;
+      letter-spacing: 0.02em;
+    }
+
+    /* Subtle guide grid shown only in screen preview */
+    .env-guides {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border: 1px dashed rgba(59, 130, 246, 0.35);
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 10mm 10mm;
+    }
+
+    .env-guide-label {
+      position: absolute;
+      top: 3mm;
+      left: 4mm;
+      font-family: 'Inter', sans-serif;
+      font-size: 8px;
+      font-weight: 600;
+      color: #64748b;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    /* Tom & Jerry No. 103 Label Sheet (3 cols x 4 rows, 64 x 32 mm per sticker) */
+    .tj-sheet {
+      position: relative;
+      background: #ffffff;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+      margin: 0 auto;
+      box-sizing: border-box;
+      overflow: hidden;
+      transform-origin: top left;
+    }
+
+    .tj-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 64mm);
+      grid-template-rows: repeat(4, 32mm);
+      box-sizing: border-box;
+    }
+
+    .tj-cell {
+      width: 64mm;
+      height: 32mm;
+      padding: 2mm 2.5mm;
+      box-sizing: border-box;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      font-family: 'Book Antiqua', Palatino, 'Palatino Linotype', Georgia, 'Times New Roman', serif;
+      color: #000000;
+      line-height: 1.15;
+    }
+
+    .tj-cell.show-border {
+      border: 0.35mm dashed rgba(59, 130, 246, 0.55);
+      background: rgba(248, 250, 252, 0.65);
+    }
+
+    .tj-cell.empty-slot {
+      opacity: 0.45;
+    }
+
+    @media print {
+      .tj-sheet {
+        box-shadow: none !important;
+        margin: 0 !important;
+      }
+      .tj-cell.show-border {
+        border: none !important;
+        background: transparent !important;
+      }
+    }
+
+    /* Print container hidden on screen */
+    #print-root {
+      display: none;
+    }
+
+    @media print {
+      @page {
+        size: 240mm 110mm landscape;
+        margin: 0;
+      }
+
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        width: auto !important;
+        height: auto !important;
+      }
+
+      #app-shell {
+        display: none !important;
+      }
+
+      #print-root {
+        display: block !important;
+      }
+
+      .print-page {
+        page-break-after: always;
+        break-after: page;
+        box-shadow: none !important;
+        margin: 0 !important;
+      }
+
+      .print-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+
+      .env-guides,
+      .env-guide-label,
+      .env-kop-zone {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Corner watermarks (screen only, hidden when printing) -->
+  <div class="fixed top-1 left-2 z-40 pointer-events-none select-none text-[9px] font-medium tracking-wide text-slate-400/65 print:hidden">made by Dhimas</div>
+  <div class="fixed top-1 right-2 z-40 pointer-events-none select-none text-[9px] font-medium tracking-wide text-slate-400/65 print:hidden">made by Dhimas</div>
+  <div class="fixed bottom-1 left-2 z-40 pointer-events-none select-none text-[9px] font-medium tracking-wide text-slate-400/65 print:hidden">made by Dhimas</div>
+  <div class="fixed bottom-1 right-2 z-40 pointer-events-none select-none text-[9px] font-medium tracking-wide text-slate-400/65 print:hidden">made by Dhimas</div>
+  <div id="app-shell" class="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-6 space-y-5">
+
+    <!-- Header -->
+    <header class="bg-white border border-slate-200 rounded-2xl p-4 sm:px-6 sm:py-4 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div class="flex items-start sm:items-center gap-3.5">
+        <div class="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">Cetak Amplop Persuratan</h1>
+          <p class="text-[11px] font-medium text-emerald-700 mt-0.5">aplikasi ini tercipta karena saya jengah dengan mailing, udah 2026 masa mailing</p>
+          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Template <span class="font-medium text-slate-700">240 × 110 mm (Book Antiqua 11pt Bold)</span> &middot; Terhubung ke Google Sheets <span class="font-medium text-slate-700">Pengiriman Surat 2026</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <select id="year-select" class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-900 font-bold focus:outline-none focus:ring-2 focus:ring-slate-900/15">
+          <option value="2026" selected>Arsip 2026</option>
+          <option value="2027">Tahun 2027</option>
+        </select>
+        <span id="conn-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+          <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+          Mode Demo
+        </span>
+        <button id="btn-open-script" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 transition whitespace-nowrap">
+          Apps Script
+        </button>
+        <button id="btn-open-settings" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 transition whitespace-nowrap">
+          Koneksi
+        </button>
+        <button id="btn-export-csv" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition whitespace-nowrap">
+          CSV
+        </button>
+        <button id="btn-export-json" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition whitespace-nowrap">
+          JSON
+        </button>
+      </div>
+    </header>
+
+    <!-- View Tabs -->
+    <nav class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl p-1 shadow-sm w-fit">
+      <button id="tab-btn-print" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white transition">
+        Cetak &amp; Pratinjau
+      </button>
+      <button id="tab-btn-table" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+        Daftar &amp; Cari Surat
+      </button>
+      <button id="tab-btn-resi" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+        Import Resi PDF
+      </button>
+      <button id="tab-btn-tj103" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+        Stiker T&amp;J 103
+      </button>
+    </nav>
+
+    <!-- Main Grid (View 1: Print & Preview) -->
+    <div id="view-print" class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+      <!-- Left: Form & Preview (7 cols on xl) -->
+      <section class="xl:col-span-7 space-y-5">
+
+        <!-- Live Envelope Preview -->
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Pratinjau Amplop Cetak</h2>
+              <p class="text-xs text-slate-500">Posisi mengikuti file <span class="font-medium">ALAMAT SURAT PRINTER 2022 Edit.docx</span></p>
+            </div>
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+              <select id="preset-size" class="text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-slate-900/15">
+                <option value="dinas">Dinas 240×110</option>
+                <option value="dl">DL 220×110</option>
+                <option value="c5">C5 229×162</option>
+              </select>
+              <button id="btn-toggle-guides" type="button" class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 font-medium transition whitespace-nowrap">
+                Grid: On
+              </button>
+              <button id="btn-print-current" type="button" class="text-xs px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold transition whitespace-nowrap">
+                Cetak
+              </button>
+            </div>
+          </div>
+
+          <div class="env-preview-wrap" id="preview-wrap">
+            <div id="preview-scale-box">
+              <div id="live-envelope" class="env-paper">
+                <div class="env-guides" id="preview-guides"></div>
+                <div class="env-kop-zone" id="preview-kop-zone">AREA KOP SURAT (0 – 40 mm) — TEKS CETAK AMAN DI BAWAH GARIS</div>
+                <span class="env-guide-label" id="preview-guide-label">240.0 × 110.0 mm (Kop 0–40 mm) • Book Antiqua 10pt Bold</span>
+                <div class="env-content-layer env-font">
+                  <div class="env-no" id="prev-no">No. &nbsp;&nbsp;HP.03.01/5957-31.73.300/XI/2026</div>
+                  <div class="env-to">
+                    <div id="prev-nama">Yth. &nbsp;Sdri. Emilia Retno T Sushanti selaku kuasa PT Anugrah Solusindo</div>
+                    <div id="prev-alamat" style="white-space: pre-line;">Taman Palem Lestari Blok B.16 No. 3, Kel. Cengkareng Barat, Kecamatan Cengkareng, Jakarta Barat</div>
+                    <div style="margin-top: 2px;">Di-</div>
+                    <div class="env-city" id="prev-kota">JAKARTA BARAT</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Calibration Bar -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <label class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600 font-medium">Geser X (mm)</span>
+              <div class="flex items-center gap-1.5">
+                <input id="offset-x" type="number" step="0.5" value="0" class="w-16 text-right border border-slate-300 rounded-md px-2 py-1 text-xs bg-white font-semibold" />
+              </div>
+            </label>
+            <label class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600 font-medium">Geser Y (mm)</span>
+              <div class="flex items-center gap-1.5">
+                <input id="offset-y" type="number" step="0.5" value="0" class="w-16 text-right border border-slate-300 rounded-md px-2 py-1 text-xs bg-white font-semibold" />
+              </div>
+            </label>
+            <label class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600 font-medium">Ukuran Font (pt)</span>
+              <div class="flex items-center gap-1.5">
+                <input id="font-size" type="number" step="0.5" min="8" max="15" value="10" class="w-16 text-right border border-slate-300 rounded-md px-2 py-1 text-xs bg-white font-semibold" />
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Editor Form -->
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-bold text-slate-900">Input / Edit Data Amplop</h2>
+            <button id="btn-reset-form" type="button" class="text-xs text-slate-500 hover:text-slate-800 font-medium">Kosongkan Form</button>
+          </div>
+          <form id="envelope-form" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div class="sm:col-span-2">
+              <label for="f-nomor" class="block text-xs font-semibold text-slate-700 mb-1">Nomor Surat (Kolom A)</label>
+              <input id="f-nomor" type="text" placeholder="Contoh: HP.01.01/6533-31.73.300/XII/2026" required class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="f-nama" class="block text-xs font-semibold text-slate-700 mb-1">Nama Penerima (Kolom B — otomatis diawali “Yth.”)</label>
+              <input id="f-nama" type="text" placeholder="Contoh: Kepala Kantor Wilayah BPN Provinsi DKI Jakarta" required class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="f-alamat" class="block text-xs font-semibold text-slate-700 mb-1">Alamat Penerima (Kolom C)</label>
+              <textarea id="f-alamat" rows="3" placeholder="Alamat lengkap beserta RT/RW, Kelurahan, Kecamatan, dan Kode Pos" required class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15"></textarea>
+            </div>
+
+            <div class="sm:col-span-2">
+              <div class="flex flex-wrap items-center justify-between gap-1 mb-1">
+                <label for="f-kota" class="block text-xs font-semibold text-slate-700">Kota Tujuan (baris bawah bergaris bawah)</label>
+                <span id="kota-detect-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Otomatis dari alamat</span>
+              </div>
+              <input id="f-kota" type="text" list="kota-options" placeholder="Terisi otomatis dari alamat, atau pilih / ketik kota..." class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 uppercase focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+              <datalist id="kota-options">
+                <option value="JAKARTA BARAT"></option>
+                <option value="JAKARTA PUSAT"></option>
+                <option value="JAKARTA SELATAN"></option>
+                <option value="JAKARTA TIMUR"></option>
+                <option value="JAKARTA UTARA"></option>
+                <option value="KABUPATEN KEPULAUAN SERIBU"></option>
+                <option value="KOTA TANGERANG"></option>
+                <option value="KABUPATEN TANGERANG"></option>
+                <option value="KOTA TANGERANG SELATAN"></option>
+                <option value="KOTA BEKASI"></option>
+                <option value="KABUPATEN BEKASI"></option>
+                <option value="KOTA DEPOK"></option>
+                <option value="KOTA BOGOR"></option>
+                <option value="KABUPATEN BOGOR"></option>
+                <option value="BANDUNG"></option>
+                <option value="SEMARANG"></option>
+                <option value="YOGYAKARTA"></option>
+                <option value="SURABAYA"></option>
+                <option value="MEDAN"></option>
+                <option value="MAKASSAR"></option>
+                <option value="DENPASAR"></option>
+              </datalist>
+              <div id="kota-quick-picks" class="flex flex-wrap items-center gap-1.5 mt-2">
+                <span class="text-[10px] text-slate-500 font-medium mr-0.5">Pilihan cepat:</span>
+                <button type="button" data-pick-kota="JAKARTA BARAT" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Jakbar</button>
+                <button type="button" data-pick-kota="JAKARTA PUSAT" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Jakpus</button>
+                <button type="button" data-pick-kota="JAKARTA SELATAN" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Jaksel</button>
+                <button type="button" data-pick-kota="JAKARTA TIMUR" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Jaktim</button>
+                <button type="button" data-pick-kota="JAKARTA UTARA" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Jakut</button>
+                <button type="button" data-pick-kota="KOTA TANGERANG" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Tangerang</button>
+                <button type="button" data-pick-kota="KOTA TANGERANG SELATAN" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Tangsel</button>
+                <button type="button" data-pick-kota="KOTA BEKASI" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Bekasi</button>
+                <button type="button" data-pick-kota="KOTA DEPOK" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Depok</button>
+                <button type="button" data-pick-kota="KOTA BOGOR" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Bogor</button>
+              </div>
+            </div>
+
+            <div>
+              <label for="f-layanan" class="block text-xs font-semibold text-slate-700 mb-1">Layanan (Kolom F)</label>
+              <select id="f-layanan" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15">
+                <option value="POS">POS</option>
+                <option value="DIKIRIM OB">DIKIRIM OB</option>
+                <option value="DIKIRIM OB ANDI">DIKIRIM OB ANDI</option>
+                <option value="KURIR INSTAN">KURIR INSTAN</option>
+                <option value="AMBIL LANGSUNG">AMBIL LANGSUNG</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="f-tgl-tu" class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Ke-TU (Kolom D)</label>
+              <input id="f-tgl-tu" type="text" placeholder="DD/MM/YYYY" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+            </div>
+
+            <div>
+              <label for="f-tgl-kirim" class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Dikirim (Kolom E)</label>
+              <input id="f-tgl-kirim" type="text" placeholder="DD/MM/YYYY" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+            </div>
+
+            <div>
+              <label for="f-status" class="block text-xs font-semibold text-slate-700 mb-1">Status (Kolom G)</label>
+              <input id="f-status" type="text" placeholder="Kosong / BALIK DD/MM/YYYY" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+            </div>
+
+            <div>
+              <label for="f-resi" class="block text-xs font-semibold text-slate-700 mb-1">Nomor Resi (Kolom H)</label>
+              <input id="f-resi" type="text" placeholder="Contoh: P2612250012345" class="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+            </div>
+
+            <div class="sm:col-span-2 flex flex-wrap items-center gap-2 pt-1">
+              <button type="submit" id="btn-save" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition">
+                Simpan ke Database
+              </button>
+              <button type="button" id="btn-save-and-print" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition">
+                Simpan &amp; Cetak
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Right: Database List (5 cols on xl) -->
+      <section class="xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Database Persuratan</h2>
+            <p class="text-xs text-slate-500" id="db-subtitle">Menampilkan data contoh tab DES (siap dihubungkan ke Google Sheets)</p>
+          </div>
+          <button id="btn-refresh" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+            Muat Ulang
+          </button>
+        </div>
+
+        <!-- Filter Bar -->
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <select id="month-tab" class="sm:col-span-3 text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15">
+            <option value="JAN">Tab: JAN</option>
+            <option value="FEB">Tab: FEB</option>
+            <option value="MAR">Tab: MAR</option>
+            <option value="APR">Tab: APR</option>
+            <option value="MEI">Tab: MEI</option>
+            <option value="JUN">Tab: JUN</option>
+            <option value="JUL">Tab: JUL</option>
+            <option value="AGU">Tab: AGU</option>
+            <option value="SEP">Tab: SEP</option>
+            <option value="OKT">Tab: OKT</option>
+            <option value="NOV">Tab: NOV</option>
+            <option value="DES" selected>Tab: DES</option>
+            <option value="ALL">Semua Tab</option>
+          </select>
+          <input id="search-input" type="search" placeholder="Cari nomor surat, penerima, alamat, resi..." class="sm:col-span-6 text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+          <select id="filter-layanan" class="sm:col-span-3 text-xs border border-slate-300 rounded-lg px-2 py-2 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/15">
+            <option value="">Semua</option>
+            <option value="POS">POS</option>
+            <option value="DIKIRIM OB">OB</option>
+          </select>
+        </div>
+
+        <!-- Batch Action Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+            <input id="select-all" type="checkbox" class="rounded border-slate-300 text-slate-900 focus:ring-slate-900" />
+            <span id="selected-count">0 dipilih</span>
+          </label>
+          <button id="btn-print-selected" type="button" disabled class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-800 transition">
+            Cetak Terpilih
+          </button>
+        </div>
+
+        <!-- Record List -->
+        <div id="record-list" class="space-y-2 max-h-[560px] overflow-y-auto pr-1"></div>
+
+        <div class="text-[11px] text-slate-500 flex items-center justify-between pt-1 border-t border-slate-100">
+          <span id="row-stats">0 baris</span>
+          <span>Klik item untuk tampilkan di pratinjau</span>
+        </div>
+      </section>
+    </div>
+
+    <!-- View 2: Full Searchable Letter Table -->
+    <section id="view-table" class="hidden bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">Daftar &amp; Pencarian Surat</h2>
+          <p class="text-xs text-slate-500" id="table-subtitle">Cari berdasarkan nomor surat, nama penerima, alamat, kota, resi, atau status di tahun aktif.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="table-month" class="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white font-semibold text-slate-800">
+            <option value="ALL">Semua Bulan (1 Tahun)</option>
+            <option value="JAN">JAN</option>
+            <option value="FEB">FEB</option>
+            <option value="MAR">MAR</option>
+            <option value="APR">APR</option>
+            <option value="MEI">MEI</option>
+            <option value="JUN">JUN</option>
+            <option value="JUL">JUL</option>
+            <option value="AGU">AGU</option>
+            <option value="SEP">SEP</option>
+            <option value="OKT">OKT</option>
+            <option value="NOV">NOV</option>
+            <option value="DES" selected>DES</option>
+          </select>
+          <select id="table-status" class="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white text-slate-700 font-medium">
+            <option value="">Semua Status</option>
+            <option value="BALIK">Surat Balik</option>
+            <option value="RESI_EMPTY">Belum Ada Resi</option>
+            <option value="RESI_FILLED">Sudah Ada Resi</option>
+          </select>
+          <input id="table-search" type="search" placeholder="Cari nomor surat, penerima, alamat, resi..." class="w-full sm:w-64 text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+          <button id="btn-table-print-all" type="button" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition whitespace-nowrap">
+            Cetak Hasil Filter
+          </button>
+        </div>
+      </div>
+
+      <!-- Summary KPIs -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <div class="text-[11px] text-slate-500 font-medium">Total Surat</div>
+          <div id="kpi-total" class="text-lg font-bold text-slate-900 mt-0.5">0</div>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+          <div class="text-[11px] text-emerald-700 font-medium">Ada Resi</div>
+          <div id="kpi-resi" class="text-lg font-bold text-emerald-800 mt-0.5">0</div>
+        </div>
+        <div class="bg-amber-50 border border-amber-200 rounded-xl p-3">
+          <div class="text-[11px] text-amber-700 font-medium">Belum Ada Resi</div>
+          <div id="kpi-no-resi" class="text-lg font-bold text-amber-800 mt-0.5">0</div>
+        </div>
+        <div class="bg-rose-50 border border-rose-200 rounded-xl p-3">
+          <div class="text-[11px] text-rose-700 font-medium">Surat Balik</div>
+          <div id="kpi-balik" class="text-lg font-bold text-rose-800 mt-0.5">0</div>
+        </div>
+      </div>
+
+      <!-- Table -->
+      <div class="overflow-x-auto border border-slate-200 rounded-xl">
+        <table class="min-w-full divide-y divide-slate-200 text-xs">
+          <thead class="bg-slate-50 text-slate-600 font-semibold">
+            <tr>
+              <th class="px-3 py-2.5 text-left whitespace-nowrap">Bulan</th>
+              <th class="px-3 py-2.5 text-left whitespace-nowrap">Nomor Surat</th>
+              <th class="px-3 py-2.5 text-left">Penerima</th>
+              <th class="px-3 py-2.5 text-left">Alamat &amp; Kota</th>
+              <th class="px-3 py-2.5 text-left whitespace-nowrap">Tgl Kirim</th>
+              <th class="px-3 py-2.5 text-left whitespace-nowrap">Layanan</th>
+              <th class="px-3 py-2.5 text-left whitespace-nowrap">Resi / Status</th>
+              <th class="px-3 py-2.5 text-right whitespace-nowrap">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="full-table-body" class="divide-y divide-slate-100 bg-white"></tbody>
+        </table>
+      </div>
+      <div class="text-[11px] text-slate-500 flex items-center justify-between">
+        <span id="table-count-label">0 surat</span>
+        <span>Tip: Pilih <strong>Semua Bulan</strong> untuk mencari surat di seluruh tahun aktif.</span>
+      </div>
+    </section>
+    <!-- View 3: Import Resi dari PDF Pos Indonesia -->
+    <section id="view-resi" class="hidden bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">Import No. Resi Otomatis dari PDF Pos Indonesia</h2>
+          <p class="text-xs text-slate-500">Upload PDF resi PosAja! (misal <span class="font-medium">BPN 15 DES 2026 B.pdf</span>) — sistem membaca <strong>No. Resi</strong> &amp; <strong>Ref.Pengiriman (Nomor Surat)</strong> lalu mencocokkannya ke tab aktif.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="resi-month" class="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white font-semibold text-slate-800">
+            <option value="JAN">Target: JAN</option>
+            <option value="FEB">Target: FEB</option>
+            <option value="MAR">Target: MAR</option>
+            <option value="APR">Target: APR</option>
+            <option value="MEI">Target: MEI</option>
+            <option value="JUN">Target: JUN</option>
+            <option value="JUL">Target: JUL</option>
+            <option value="AGU">Target: AGU</option>
+            <option value="SEP">Target: SEP</option>
+            <option value="OKT">Target: OKT</option>
+            <option value="NOV">Target: NOV</option>
+            <option value="DES" selected>Target: DES</option>
+            <option value="ALL">Target: Semua Tab</option>
+          </select>
+          <select id="resi-mode" class="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white text-slate-700 font-medium">
+            <option value="fill_empty">Isi Kolom RESI (yang kosong)</option>
+            <option value="overwrite">Timpa Kolom RESI (H)</option>
+            <option value="resi2">Jika terisi, masuk RESI 2 (I)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Dropzone -->
+      <div id="pdf-dropzone" class="border-2 border-dashed border-slate-300 hover:border-slate-500 bg-slate-50 rounded-2xl p-6 text-center transition cursor-pointer">
+        <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" class="hidden" />
+        <div class="w-12 h-12 rounded-xl bg-white border border-slate-200 shadow-xs flex items-center justify-center mx-auto mb-3 text-slate-700">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
+          </svg>
+        </div>
+        <div class="text-sm font-bold text-slate-800">Tarik &amp; lepas file PDF resi Pos di sini, atau klik untuk memilih file</div>
+        <p class="text-xs text-slate-500 mt-1">Diproses 100% langsung di browser kamu (cepat &amp; aman). Mendukung PDF banyak halaman.</p>
+        <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <button id="btn-pick-pdf" type="button" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+            Pilih File PDF
+          </button>
+          <button id="btn-demo-pdf" type="button" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold transition">
+            Coba Contoh Resi PosAja!
+          </button>
+        </div>
+      </div>
+
+      <!-- Status & Action Bar -->
+      <div id="resi-summary-bar" class="hidden flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <span class="font-bold text-slate-900" id="resi-file-name">File PDF</span>
+          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold" id="resi-count-match">0 cocok</span>
+          <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-semibold" id="resi-count-miss">0 belum cocok</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-clear-resi" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">
+            Bersihkan
+          </button>
+          <button id="btn-apply-resi" type="button" disabled class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-40 disabled:cursor-not-allowed transition">
+            Simpan No. Resi ke Sheet
+          </button>
+        </div>
+      </div>
+
+      <!-- Parsed Results Table -->
+      <div id="resi-results-wrap" class="hidden overflow-x-auto border border-slate-200 rounded-xl">
+        <table class="min-w-full divide-y divide-slate-200 text-xs">
+          <thead class="bg-slate-50 text-slate-600 font-semibold">
+            <tr>
+              <th class="px-3 py-2.5 text-center w-10">
+                <input id="resi-check-all" type="checkbox" checked class="rounded border-slate-300 text-slate-900" />
+              </th>
+              <th class="px-3 py-2.5 text-left whitespace-nowrap">Hal.</th>
+              <th class="px-3 py-2.5 text-left whitespace-nowrap">No. Resi (PDF)</th>
+              <th class="px-3 py-2.5 text-left whitespace-nowrap">Ref.Pengiriman (PDF)</th>
+              <th class="px-3 py-2.5 text-left">Penerima (PDF)</th>
+              <th class="px-3 py-2.5 text-left">Cocok Dengan Data Sheet</th>
+              <th class="px-3 py-2.5 text-left whitespace-nowrap">Status</th>
+            </tr>
+          </thead>
+          <tbody id="resi-results-body" class="divide-y divide-slate-100 bg-white"></tbody>
+        </table>
+      </div>
+    </section>
+    <!-- View 4: Stiker Label Tom & Jerry No. 103 (64 x 32 mm, 3x4 = 12 label) -->
+    <section id="view-tj103" class="hidden space-y-5">
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <!-- Left: Sheet Preview & Calibration -->
+        <div class="xl:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3.5">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Template Stiker Tom &amp; Jerry No. 103</h2>
+              <p class="text-xs text-slate-500">Ukuran <strong>64 × 32 mm</strong> per stiker (3 kolom × 4 baris = <strong>12 label/lembar</strong>) dari database persuratan aktif.</p>
+            </div>
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+              <button id="btn-tj-toggle-grid" type="button" class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 font-medium transition whitespace-nowrap">
+                Batas: On
+              </button>
+              <button id="btn-tj-print" type="button" class="text-xs px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold transition whitespace-nowrap">
+                Cetak Stiker
+              </button>
+            </div>
+          </div>
+
+          <div id="tj-preview-wrap" class="env-preview-wrap">
+            <div id="tj-scale-box">
+              <div id="tj-live-sheet" class="tj-sheet"></div>
+            </div>
+          </div>
+
+          <!-- Calibration Controls -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+            <label class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600 font-medium">Mulai Kotak</span>
+              <select id="tj-start-slot" class="border border-slate-300 rounded-md px-1.5 py-1 text-xs bg-white font-bold">
+                <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+                <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+                <option value="7">7</option><option value="8">8</option><option value="9">9</option>
+                <option value="10">10</option><option value="11">11</option><option value="12">12</option>
+              </select>
+            </label>
+            <label class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600 font-medium">Margin Kiri</span>
+              <input id="tj-margin-left" type="number" step="0.5" value="2" class="w-14 text-right border border-slate-300 rounded-md px-1.5 py-1 text-xs bg-white font-semibold" />
+            </label>
+            <label class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600 font-medium">Margin Atas</span>
+              <input id="tj-margin-top" type="number" step="0.5" value="2" class="w-14 text-right border border-slate-300 rounded-md px-1.5 py-1 text-xs bg-white font-semibold" />
+            </label>
+            <label class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600 font-medium">Gap Kolom</span>
+              <input id="tj-gap-x" type="number" step="0.5" value="1" class="w-14 text-right border border-slate-300 rounded-md px-1.5 py-1 text-xs bg-white font-semibold" />
+            </label>
+            <label class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600 font-medium">Gap Baris</span>
+              <input id="tj-gap-y" type="number" step="0.5" value="1" class="w-14 text-right border border-slate-300 rounded-md px-1.5 py-1 text-xs bg-white font-semibold" />
+            </label>
+            <label class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600 font-medium">Font (pt)</span>
+              <input id="tj-font-size" type="number" step="0.5" min="5.5" max="11" value="7" class="w-14 text-right border border-slate-300 rounded-md px-1.5 py-1 text-xs bg-white font-semibold" />
+            </label>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-700">
+            <label class="flex items-center gap-1.5 cursor-pointer font-medium">
+              <input id="tj-show-nomor" type="checkbox" checked class="rounded border-slate-300 text-slate-900" />
+              No. Surat
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer font-medium">
+              <input id="tj-show-alamat" type="checkbox" checked class="rounded border-slate-300 text-slate-900" />
+              Alamat
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer font-medium">
+              <input id="tj-show-kota" type="checkbox" checked class="rounded border-slate-300 text-slate-900" />
+              Kota Tujuan
+            </label>
+            <span class="text-[11px] text-slate-500 ml-auto" id="tj-sheet-info">Kertas: 198 × 135 mm</span>
+          </div>
+        </div>
+
+        <!-- Right: Pick Letters for Stickers -->
+        <div class="xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900">Pilih Surat untuk Stiker</h3>
+              <p class="text-xs text-slate-500">Centang surat yang mau dicetak (otomatis lanjut ke lembar berikutnya jika &gt; 12).</p>
+            </div>
+            <button id="btn-tj-select-all" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition whitespace-nowrap">
+              Pilih Semua
+            </button>
+          </div>
+          <input id="tj-search" type="search" placeholder="Cari nomor surat atau penerima..." class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+          <div id="tj-record-list" class="space-y-1.5 max-h-[400px] overflow-y-auto pr-1"></div>
+          <div class="text-[11px] text-slate-500 flex items-center justify-between pt-1 border-t border-slate-100">
+            <span id="tj-selected-info">0 surat dipilih</span>
+            <button id="btn-tj-clear" type="button" class="text-rose-600 hover:underline font-medium">Reset Pilihan</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Print Area -->
+  <div id="print-root"></div>
+
+  <!-- Modal: Pengaturan Koneksi Google Sheets -->
+  <div id="modal-settings" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Koneksi Google Sheets</h3>
+        <button id="close-settings" type="button" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <div class="text-xs text-slate-600 space-y-2">
+        <p>Spreadsheet target: <span class="font-semibold text-slate-800">Pengiriman Surat 2026</span> (tab bulanan <span class="font-medium">JAN – DES</span>, kolom <span class="font-medium">A – I</span>).</p>
+        <p>Tempelkan URL hasil deploy <strong>Google Apps Script Web App</strong> (<code class="bg-slate-100 px-1 rounded">https://script.google.com/macros/s/.../exec</code>) di bawah ini. URL tersimpan di browser ini dan aktif saat kamu host di Netlify.</p>
+      </div>
+      <div>
+        <label for="api-url-input" class="block text-xs font-semibold text-slate-700 mb-1">URL Web App Apps Script</label>
+        <input id="api-url-input" type="url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-slate-900/15" />
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button id="btn-clear-api" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">
+          Putuskan &amp; Pakai Demo
+        </button>
+        <div class="flex items-center gap-2">
+          <button id="btn-cancel-settings" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
+          <button id="btn-save-api" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition">Simpan &amp; Hubungkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Kode Google Apps Script -->
+  <div id="modal-script" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-xl space-y-3 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Kode Google Apps Script (`Code.gs`)</h3>
+          <p class="text-xs text-slate-500">Disesuaikan untuk kolom A–I di spreadsheet Pengiriman Surat 2026 (tab JAN–DES).</p>
+        </div>
+        <button id="close-script" type="button" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <p class="text-xs text-slate-600">
+        Buka spreadsheet &rarr; <strong>Extensions &rarr; Apps Script</strong> &rarr; tempel kode ini &rarr; <strong>Deploy &rarr; New deployment &rarr; Web app</strong> (Execute as: <em>Me</em>, Who has access: <em>Anyone</em>).
+      </p>
+      <pre id="apps-script-code" class="text-[11px] bg-slate-900 text-slate-100 rounded-xl p-3.5 overflow-auto flex-1 font-mono leading-relaxed"></pre>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="btn-copy-script" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition">Salin Kode</button>
+        <button id="btn-close-script-2" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-4 right-4 z-[60] hidden max-w-sm bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY_API = 'amplop_kantah_api_url';
+      const STORAGE_KEY_LOCAL = 'amplop_kantah_local_db_v1';
+      const STORAGE_KEY_CAL = 'amplop_kantah_calibration_v2';
+
+      // Sample rows grounded directly in the user's "Pengiriman Surat 2026" spreadsheet
+      const SAMPLE_DATA = {
+        DES: [
+          {
+            rowIndex: 2,
+            nomor: 'HP.03.01/5957-31.73.300/XI/2026',
+            nama: 'Sdri. Emilia Retno T Sushanti selaku kuasa PT Anugrah Solusindo',
+            alamat: 'Taman Palem Lestari Blok B.16 No. 3, Kel. Cengkareng Barat, Kecamatan Cengkareng, Jakarta Barat',
+            tglTu: '01/12/2026',
+            tglKirim: '01/12/2026',
+            layanan: 'POS',
+            status: '',
+            resi: '',
+            resi2: '',
+            kota: 'JAKARTA BARAT'
+          },
+          {
+            rowIndex: 3,
+            nomor: 'HP.03.01/5957-31.73.300/XI/2026',
+            nama: 'Kepala Kantor Wilayah Badan Pertanahan Nasional DKI Jakarta',
+            alamat: 'Graha Niaga Thamrin, Jl. K.H Mas Mansyur No. 2 RT.2/RW.8, Kb. Melati, Tanah Abang, Jakarta Pusat 10230',
+            tglTu: '01/12/2026',
+            tglKirim: '01/12/2026',
+            layanan: 'POS',
+            status: '',
+            resi: '',
+            resi2: '',
+            kota: 'JAKARTA PUSAT'
+          },
+          {
+            rowIndex: 4,
+            nomor: 'HP.03.01/5957-31.73.300/XI/2026',
+            nama: 'Daniel qq PT. Satu Anugrah Solusindo',
+            alamat: 'Jl. Villa Tomang Mas Blok F No. 6, Kel. Duri Kepa, Kec. Kebon Jeruk, Jakarta Barat',
+            tglTu: '01/12/2026',
+            tglKirim: '01/12/2026',
+            layanan: 'POS',
+            status: '',
+            resi: '',
+            resi2: '',
+            kota: 'JAKARTA BARAT'
+          },
+          {
+            rowIndex: 5,
+            nomor: 'HP.02.02/4046-31.73/VIII/2026',
+            nama: 'Kepala Kejaksaan Negeri Lombok Timur',
+            alamat: 'Jl. Prof. Dr. Soepomo No. 22, Majidi, Kec. Selong, Kabupaten Lombok Timur, Nusa Tenggara Barat',
+            tglTu: '01/12/2026',
+            tglKirim: '01/12/2026',
+            layanan: 'POS',
+            status: '',
+            resi: '',
+            resi2: '',
+            kota: 'KABUPATEN LOMBOK TIMUR'
+          }
+        ],
+        NOV: [
+          {
+            rowIndex: 2,
+            nomor: 'HP.03.01/5462-31.73.300/X/2026',
+            nama: 'Triphosa Lili Ekadewi, S.H., M.Kn (Penjabat Pembuat Akta Tanah)',
+            alamat: 'Gedung Berca Indonesia Lt. V Ruang 503, Jl. Palmerah Utara No. 14 Jakarta Barat',
+            tglTu: '02/11/2026',
+            tglKirim: '02/11/2026',
+            layanan: 'POS',
+            status: '',
+            resi: '',
+            resi2: '',
+            kota: 'JAKARTA BARAT'
+          },
+          {
+            rowIndex: 3,
+            nomor: 'UP.02.04/5499-31.73.100/X/2026',
+            nama: 'Camat Palmerah',
+            alamat: 'Kantor Kecamatan Palmerah, Jakarta Barat',
+            tglTu: '02/11/2026',
+            tglKirim: '02/11/2026',
+            layanan: 'DIKIRIM OB ANDI',
+            status: '',
+            resi: '',
+            resi2: '',
+            kota: 'JAKARTA BARAT'
+          },
+          {
+            rowIndex: 4,
+            nomor: 'IP.02.02/5497-31.73.200/X/2026',
+            nama: 'Saudara Omih',
+            alamat: 'Kapuk, RT.013 RW.003 Kelurahan Kapuk Kecamatan Cengkareng Jakarta Barat',
+            tglTu: '02/11/2026',
+            tglKirim: '02/11/2026',
+            layanan: 'POS',
+            status: '',
+            resi: '',
+            resi2: '',
+            kota: 'JAKARTA BARAT'
+          }
+        ],
+        OKT: [
+          {
+            rowIndex: 2,
+            nomor: 'HP.02.02/4586-31.73/IX/2026',
+            nama: 'Kepala Kejaksaan Negeri Maros',
+            alamat: 'Jl. Dr. Ratulangi No. 44 Kel. Turikale, Kab. Maros, Prov. Sulawesi Selatan',
+            tglTu: '01/10/2026',
+            tglKirim: '01/10/2026',
+            layanan: 'POS',
+            status: '',
+            resi: 'P2610010055309',
+            resi2: '',
+            kota: 'KABUPATEN MAROS'
+          },
+          {
+            rowIndex: 3,
+            nomor: 'HP.01.01/4770-31.73.300/IX/2026',
+            nama: 'UTOMO AMIT selaku kuasa, bertindak untuk dan atas nama HELEN AMIT, DKK 3 Orang',
+            alamat: 'Jl. Harpa Raya Blok A-9/12 RT.013 RW.007, Kel. Pegangsaan Dua, Kec. Kelapa Gading, Jakarta Utara',
+            tglTu: '01/10/2026',
+            tglKirim: '01/10/2026',
+            layanan: 'POS',
+            status: 'BALIK 13/10/2026',
+            resi: 'P2610060098871',
+            resi2: '',
+            kota: 'JAKARTA UTARA'
+          }
+        ]
+      };
+
+      const APPS_SCRIPT_TEMPLATE = `const SPREADSHEET_IDS = {
+  '2026': '1OkgdQYI8vWdh6OD6IWnEe9aKemMnLNdztNwToEyBVME',
+  '2027': 'GANTI_DENGAN_ID_SPREADSHEET_2027' // isi setelah duplikasi file untuk 2027
+};
+
+const MONTHS = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+
+function getSpreadsheet(year) {
+  const id = SPREADSHEET_IDS[String(year)] || SPREADSHEET_IDS['2026'];
+  return SpreadsheetApp.openById(id);
+}
+
+function readSheetRows(sheet) {
+  const values = sheet.getDataRange().getDisplayValues();
+  const out = [];
+  for (let i = values.length - 1; i >= 1; i--) {
+    const r = values[i];
+    if (!r[0] && !r[1] && !r[2]) continue;
+    out.push({
+      tab: sheet.getName(),
+      rowIndex: i + 1,
+      nomor: r[0] || '',
+      nama: r[1] || '',
+      alamat: r[2] || '',
+      tglTu: r[3] || '',
+      tglKirim: r[4] || '',
+      layanan: r[5] || '',
+      status: r[6] || '',
+      resi: r[7] || '',
+      resi2: r[8] || ''
+    });
+  }
+  return out;
+}
+
+function jsonOut(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// Ambil data per tahun & tab: ?year=2026&sheet=DES (atau sheet=ALL untuk 1 tahun penuh)
+function doGet(e) {
+  try {
+    const year = (e && e.parameter && e.parameter.year) ? e.parameter.year : '2026';
+    const month = ((e && e.parameter && e.parameter.sheet) ? e.parameter.sheet : 'DES').toUpperCase();
+    const ss = getSpreadsheet(year);
+
+    if (month === 'ALL') {
+      let all = [];
+      ss.getSheets().forEach(function(sh) {
+        if (MONTHS.indexOf(sh.getName().toUpperCase()) !== -1) {
+          all = all.concat(readSheetRows(sh));
+        }
+      });
+      return jsonOut({ ok: true, year: year, sheet: 'ALL', data: all });
+    }
+
+    const sheet = ss.getSheetByName(month) || ss.getSheets()[0];
+    return jsonOut({ ok: true, year: year, sheet: sheet.getName(), data: readSheetRows(sheet) });
+  } catch (err) {
+    return jsonOut({ ok: false, error: err.message });
+  }
+}
+
+// Tambah baris baru ATAU update No. Resi massal (header Content-Type: text/plain;charset=utf-8)
+function doPost(e) {
+  try {
+    const p = JSON.parse(e.postData.contents);
+    const ss = getSpreadsheet(p.year || '2026');
+
+    if (p.action === 'updateResiBatch' && Array.isArray(p.updates)) {
+      let updated = 0;
+      p.updates.forEach(function(u) {
+        const shName = String(u.tab || p.sheet || 'DES').toUpperCase();
+        const sh = ss.getSheetByName(shName);
+        if (!sh || !u.rowIndex || !u.resi) return;
+        const row = Number(u.rowIndex);
+        const col = (u.targetCol === 'I') ? 9 : 8; // Kolom H = RESI, Kolom I = RESI 2
+        sh.getRange(row, col).setValue(String(u.resi));
+        updated++;
+      });
+      return jsonOut({ ok: true, updated: updated });
+    }
+
+    const name = String(p.sheet || 'DES').toUpperCase();
+    const sheet = ss.getSheetByName(name === 'ALL' ? 'DES' : name) || ss.getSheets()[0];
+
+    sheet.appendRow([
+      p.nomor || '',
+      p.nama || '',
+      p.alamat || '',
+      p.tglTu || '',
+      p.tglKirim || '',
+      p.layanan || 'POS',
+      p.status || '',
+      p.resi || '',
+      p.resi2 || ''
+    ]);
+
+    return jsonOut({ ok: true, rowIndex: sheet.getLastRow(), sheet: sheet.getName() });
+  } catch (err) {
+    return jsonOut({ ok: false, error: err.message });
+  }
+}`;
+
+      const state = {
+        apiUrl: '',
+        year: '2026',
+        month: 'DES',
+        view: 'print',
+        records: [],
+        selectedKeys: new Set(),
+        activeKey: null,
+        showGuides: true,
+        preset: 'dinas',
+        localDb: {},
+        kotaManual: false
+      };
+
+      function switchView(name) {
+        state.view = name;
+        const views = {
+          print: document.getElementById('view-print'),
+          table: document.getElementById('view-table'),
+          resi: document.getElementById('view-resi'),
+          tj103: document.getElementById('view-tj103')
+        };
+        const btns = {
+          print: document.getElementById('tab-btn-print'),
+          table: document.getElementById('tab-btn-table'),
+          resi: document.getElementById('tab-btn-resi'),
+          tj103: document.getElementById('tab-btn-tj103')
+        };
+        Object.keys(views).forEach(k => {
+          if (k === name) {
+            views[k].classList.remove('hidden');
+            btns[k].className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white transition';
+          } else {
+            views[k].classList.add('hidden');
+            btns[k].className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition';
+          }
+        });
+        if (name === 'table') renderFullTable();
+        if (name === 'print') scaleEnvelopePreview();
+        if (name === 'resi') renderResiResults();
+        if (name === 'tj103') { renderTjRecordList(); renderTjPreview(); }
+      }
+
+      function getLocalRecordsForMonth(month) {
+        if (month === 'ALL') {
+          let merged = [];
+          Object.keys(state.localDb).forEach(tab => {
+            (state.localDb[tab] || []).forEach(r => {
+              merged.push({ ...r, tab: r.tab || tab, kota: r.kota || detectCity(r.alamat) });
+            });
+          });
+          return merged;
+        }
+        return (state.localDb[month] || []).map(r => ({
+          ...r,
+          tab: r.tab || month,
+          kota: r.kota || detectCity(r.alamat)
+        }));
+      }
+
+      function getTableFiltered() {
+        const q = (document.getElementById('table-search').value || '').trim().toLowerCase();
+        const st = document.getElementById('table-status').value;
+        return state.records.filter(rec => {
+          if (st === 'BALIK' && !String(rec.status || '').toUpperCase().includes('BALIK')) return false;
+          if (st === 'RESI_EMPTY' && String(rec.resi || '').trim() !== '') return false;
+          if (st === 'RESI_FILLED' && String(rec.resi || '').trim() === '') return false;
+          if (!q) return true;
+          const hay = [rec.tab, rec.nomor, rec.nama, rec.alamat, rec.kota, rec.resi, rec.status, rec.layanan, rec.tglKirim].join(' ').toLowerCase();
+          return hay.includes(q);
+        });
+      }
+
+      function renderFullTable() {
+        const tbody = document.getElementById('full-table-body');
+        if (!tbody) return;
+        const filtered = getTableFiltered();
+
+        // KPI counts across filtered rows
+        const total = filtered.length;
+        const hasResi = filtered.filter(r => String(r.resi || '').trim() !== '').length;
+        const balik = filtered.filter(r => String(r.status || '').toUpperCase().includes('BALIK')).length;
+        document.getElementById('kpi-total').textContent = total;
+        document.getElementById('kpi-resi').textContent = hasResi;
+        document.getElementById('kpi-no-resi').textContent = total - hasResi;
+        document.getElementById('kpi-balik').textContent = balik;
+        document.getElementById('table-count-label').textContent = filtered.length + ' dari ' + state.records.length + ' surat (Tahun ' + state.year + ')';
+
+        if (filtered.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-500">Tidak ada surat yang cocok dengan pencarian.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = filtered.map((rec, idx) => {
+          const kota = rec.kota || detectCity(rec.alamat);
+          const tabBadge = '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">' + escapeHtml(rec.tab || state.month) + '</span>';
+          const statusBadge = rec.status
+            ? '<div class="mt-0.5"><span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">' + escapeHtml(rec.status) + '</span></div>'
+            : '';
+          return (
+            '<tr class="hover:bg-slate-50 align-top">' +
+              '<td class="px-3 py-2.5 whitespace-nowrap">' + tabBadge + '</td>' +
+              '<td class="px-3 py-2.5 font-semibold text-slate-900 whitespace-nowrap">' + escapeHtml(rec.nomor || '-') + '</td>' +
+              '<td class="px-3 py-2.5 text-slate-800 max-w-[220px]">' + escapeHtml(rec.nama) + '</td>' +
+              '<td class="px-3 py-2.5 text-slate-600 max-w-[260px]"><div>' + escapeHtml(rec.alamat) + '</div><div class="text-[10px] font-semibold text-slate-800 mt-0.5">' + escapeHtml(kota) + '</div></td>' +
+              '<td class="px-3 py-2.5 text-slate-600 whitespace-nowrap">' + escapeHtml(rec.tglKirim || '-') + '</td>' +
+              '<td class="px-3 py-2.5 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">' + escapeHtml(rec.layanan || '-') + '</span></td>' +
+              '<td class="px-3 py-2.5 whitespace-nowrap"><div class="text-slate-700 font-mono text-[11px]">' + escapeHtml(rec.resi || '-') + '</div>' + statusBadge + '</td>' +
+              '<td class="px-3 py-2.5 whitespace-nowrap text-right">' +
+                '<div class="inline-flex items-center gap-1">' +
+                  '<button type="button" data-tbl-edit="' + idx + '" class="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[10px]">Edit</button>' +
+                  '<button type="button" data-tbl-print="' + idx + '" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[10px]">Cetak</button>' +
+                '</div>' +
+              '</td>' +
+            '</tr>'
+          );
+        }).join('');
+
+        tbody.querySelectorAll('button[data-tbl-edit]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const r = filtered[Number(btn.getAttribute('data-tbl-edit'))];
+            if (!r) return;
+            fillForm(r);
+            switchView('print');
+            showToast('Data dimuat ke pratinjau amplop.');
+          });
+        });
+
+        tbody.querySelectorAll('button[data-tbl-print]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const r = filtered[Number(btn.getAttribute('data-tbl-print'))];
+            if (!r) return;
+            printItems([r]);
+          });
+        });
+      }
+
+      // Safe localStorage helpers
+      function readStore(key, fallback) {
+        try {
+          const val = window.localStorage.getItem(key);
+          return val ? JSON.parse(val) : fallback;
+        } catch (err) {
+          return fallback;
+        }
+      }
+
+      function writeStore(key, value) {
+        try {
+          window.localStorage.setItem(key, JSON.stringify(value));
+        } catch (err) {
+          // ignore storage errors in restricted environments
+        }
+      }
+
+      function showToast(msg, isError) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.className = 'fixed bottom-4 right-4 z-[60] max-w-sm text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg ' +
+          (isError ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white');
+        el.classList.remove('hidden');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.classList.add('hidden'), 3200);
+      }
+
+      function detectCityDetailed(alamat) {
+        if (!alamat || !String(alamat).trim()) {
+          return { city: '', confident: false, reason: 'empty' };
+        }
+        const upper = String(alamat).toUpperCase();
+        const rules = [
+          [/JAKARTA\s+BARAT|GROGOL|PETAMBURAN|CENGKARENG|KALIDERES|KEBON\s+JERUK|KEMBANGAN|PALMERAH|TAMAN\s*SARI|TAMBORA|JELAMBAR|TOMANG|SLIPI|DURI\s+KEPA|MERUYA|KEDOYA|RAWA\s+BUAYA|TEGAL\s+ALUR|PEGADUNGAN|KAPUK/, 'JAKARTA BARAT'],
+          [/JAKARTA\s+PUSAT|CENTRAL\s+JAKARTA|TANAH\s+ABANG|GAMBIR|SAWAH\s+BESAR|SENEN|MENTENG|CEMPAKA\s+PUTIH|KEMAYORAN|JOHAR\s+BARU|PETOJO|KEBON\s+MELATI|KEBON\s+SIRIH|GONDANGDIA|PASAR\s+BARU|BENDUNGAN\s+HILIR|KARET\s+TENGSIN/, 'JAKARTA PUSAT'],
+          [/JAKARTA\s+SELATAN|KEBAYORAN|JAGAKARSA|SETIABUDI|TEBET|PANCORAN|MAMPANG|CILANDAK|PASAR\s+MINGGU|PESANGGRAHAN|KUNINGAN\s+TIMUR|MELAWAI|SELONG|SENAYAN|TANJUNG\s+BARAT/, 'JAKARTA SELATAN'],
+          [/JAKARTA\s+TIMUR|CAKUNG|KRAMAT\s+JATI|JATINEGARA|MATRAMAN|PULO\s*GADUNG|MAKASAR|PASAR\s+REBO|DUREN\s+SAWIT|CIRACAS|CIPAYUNG|PENGGILINGAN|CAWANG|PALMERIAM|PISANGAN\s+TIMUR|CIPINANG|GEDONG/, 'JAKARTA TIMUR'],
+          [/JAKARTA\s+UTARA|KOJA|KELAPA\s+GADING|PADEMANGAN|CILINCING|TANJUNG\s+PRIOK|PENJARINGAN|ANCOL|SUKAPURA|RAWA\s+BADAK|PEGANGSAAN\s+DUA|KAPUK\s+MUARA/, 'JAKARTA UTARA'],
+          [/KEPULAUAN\s+SERIBU/, 'KABUPATEN KEPULAUAN SERIBU'],
+          [/TANGERANG\s+SELATAN|TANGSEL|SERPONG|PAMULANG|CIPUTAT|BINTARO|PONDOK\s+AREN|SETU/, 'KOTA TANGERANG SELATAN'],
+          [/KAB(?:UPATEN|\.)\s*TANGERANG|KOSAMBI|KELAPA\s+DUA|BALARAJA|CIKUPA|TIGARAKSA|CURUG/, 'KABUPATEN TANGERANG'],
+          [/KOTA\s+TANGERANG|\bTANGERANG\b|CIPONDOH|KARAWACI|CILEDUG|BENDA|BATUCEPER/, 'KOTA TANGERANG'],
+          [/KAB(?:UPATEN|\.)\s*BEKASI|CIKARANG|TAMBUN|CIBITUNG/, 'KABUPATEN BEKASI'],
+          [/KOTA\s+BEKASI|RAWALUMBU|JATIASIH|PONDOK\s+GEDE|BEKASI\s+TIMUR|BEKASI\s+BARAT|BEKASI\s+UTARA|BEKASI\s+SELATAN|\bBEKASI\b/, 'KOTA BEKASI'],
+          [/KOTA\s+DEPOK|SAWANGAN|CIMANGGIS|CINERE|BEJI|PANCORAN\s+MAS|SUKMAJAYA|\bDEPOK\b/, 'KOTA DEPOK'],
+          [/KAB(?:UPATEN|\.)\s*BOGOR|CIBINONG|CILEUNGSI|PARUNG|GUNUNG\s+PUTRI|SENTUL/, 'KABUPATEN BOGOR'],
+          [/KOTA\s+BOGOR|\bBOGOR\b/, 'KOTA BOGOR']
+        ];
+        for (let i = 0; i < rules.length; i++) {
+          if (rules[i][0].test(upper)) return { city: rules[i][1], confident: true, reason: 'keyword' };
+        }
+
+        // Fallback: explicit Kab./Kota pattern
+        const kabMatch = upper.match(/KAB(?:UPATEN|\.)\s+([A-Z\s]{3,24}?)(?:,|;|\.|\n|PROV|$)/);
+        if (kabMatch) return { city: 'KABUPATEN ' + kabMatch[1].trim(), confident: true, reason: 'regex' };
+        const kotaMatch = upper.match(/KOTA\s+(?:ADM\.?\s+)?([A-Z\s]{3,24}?)(?:,|;|\.|\n|PROV|$)/);
+        if (kotaMatch) return { city: 'KOTA ' + kotaMatch[1].trim(), confident: true, reason: 'regex' };
+
+        // Fallback: Jakarta 5-digit postal code prefixes (10xxx..14xxx)
+        const zipMatch = upper.match(/\b(1[0-4]\d{3})\b/);
+        if (zipMatch) {
+          const prefix = zipMatch[1].slice(0, 2);
+          const zipMap = { '10': 'JAKARTA PUSAT', '11': 'JAKARTA BARAT', '12': 'JAKARTA SELATAN', '13': 'JAKARTA TIMUR', '14': 'JAKARTA UTARA' };
+          if (zipMap[prefix]) return { city: zipMap[prefix], confident: true, reason: 'zip' };
+        }
+
+        return { city: '', confident: false, reason: 'unknown' };
+      }
+
+      function detectCity(alamat) {
+        return detectCityDetailed(alamat).city;
+      }
+
+      function setKotaBadge(mode, text) {
+        const badge = document.getElementById('kota-detect-badge');
+        const quick = document.getElementById('kota-quick-picks');
+        if (!badge) return;
+        if (mode === 'auto') {
+          badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+          badge.textContent = text || 'Otomatis dari alamat';
+          if (quick) quick.classList.remove('ring-2', 'ring-amber-300', 'bg-amber-50', 'p-2', 'rounded-xl');
+        } else if (mode === 'manual') {
+          badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200';
+          badge.textContent = text || 'Dipilih manual';
+          if (quick) quick.classList.remove('ring-2', 'ring-amber-300', 'bg-amber-50', 'p-2', 'rounded-xl');
+        } else {
+          badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300';
+          badge.textContent = text || 'Alamat kurang jelas — pilih kota';
+          if (quick) quick.classList.add('ring-2', 'ring-amber-300', 'bg-amber-50', 'p-2', 'rounded-xl');
+        }
+      }
+
+      function normalizeNomor(nomor) {
+        const clean = String(nomor || '').trim();
+        return clean.replace(/^No\.?\s*/i, '');
+      }
+
+      function normalizeNama(nama) {
+        const clean = String(nama || '').trim();
+        return clean.replace(/^Yth\.?\s*/i, '');
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function todayDDMMYYYY() {
+        const d = new Date();
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        return dd + '/' + mm + '/' + d.getFullYear();
+      }
+
+      function makeKey(rec, idx) {
+        return state.month + '-' + (rec.rowIndex || idx) + '-' + (rec.nomor || '').slice(0, 12);
+      }
+
+      function updateConnectionBadge() {
+        const badge = document.getElementById('conn-badge');
+        const sub = document.getElementById('db-subtitle');
+        if (state.apiUrl) {
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200';
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span>Terhubung ke Sheets';
+          sub.textContent = 'Live Google Sheets ' + state.year + ' — Tab ' + (state.month === 'ALL' ? 'Semua Bulan' : state.month);
+        } else {
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200';
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500"></span>Mode Demo Lokal';
+          sub.textContent = 'Mode demo ' + state.year + ' tab ' + (state.month === 'ALL' ? 'Semua Bulan' : state.month);
+        }
+      }
+
+      function applyCalibration() {
+        const ox = parseFloat(document.getElementById('offset-x').value) || 0;
+        const oy = parseFloat(document.getElementById('offset-y').value) || 0;
+        const fs = parseFloat(document.getElementById('font-size').value) || 11;
+        document.documentElement.style.setProperty('--offset-x', ox + 'mm');
+        document.documentElement.style.setProperty('--offset-y', oy + 'mm');
+        document.documentElement.style.setProperty('--env-font-size', fs + 'pt');
+        writeStore(STORAGE_KEY_CAL, { ox, oy, fs, preset: state.preset });
+        updateGuideLabel();
+      }
+
+      function updateGuideLabel() {
+        const fs = document.getElementById('font-size').value || 11;
+        const label = document.getElementById('preview-guide-label');
+        if (state.preset === 'dl') {
+          label.textContent = '220.0 × 110.0 mm (DL) • Book Antiqua ' + fs + 'pt Bold';
+        } else if (state.preset === 'c5') {
+          label.textContent = '229.0 × 162.0 mm (C5) • Book Antiqua ' + fs + 'pt Bold';
+        } else {
+          label.textContent = '240.0 × 110.0 mm (Kop 0–40 mm) • Book Antiqua ' + fs + 'pt Bold';
+        }
+      }
+
+      function scaleEnvelopePreview() {
+        const wrap = document.getElementById('preview-wrap');
+        const box = document.getElementById('preview-scale-box');
+        const paper = document.getElementById('live-envelope');
+        if (!wrap || !box || !paper) return;
+
+        // Clear scale to measure native pixel size
+        paper.style.transform = 'scale(1)';
+        const nativeW = paper.offsetWidth;
+        const nativeH = paper.offsetHeight;
+        const availW = Math.max(260, wrap.clientWidth - 24);
+        const scale = Math.min(1, availW / nativeW);
+
+        paper.style.transform = 'scale(' + scale + ')';
+        box.style.width = Math.round(nativeW * scale) + 'px';
+        box.style.height = Math.round(nativeH * scale) + 'px';
+        box.style.margin = '0 auto';
+      }
+
+      function applyPresetUI() {
+        const paper = document.getElementById('live-envelope');
+        paper.className = 'env-paper' + (state.preset === 'dl' ? ' preset-dl' : state.preset === 'c5' ? ' preset-c5' : '');
+        updateGuideLabel();
+        scaleEnvelopePreview();
+      }
+
+      function updatePreviewFromForm() {
+        const nomor = normalizeNomor(document.getElementById('f-nomor').value);
+        const nama = normalizeNama(document.getElementById('f-nama').value);
+        const alamat = document.getElementById('f-alamat').value.trim();
+        const kotaInput = document.getElementById('f-kota').value.trim();
+        const kota = (kotaInput || detectCity(alamat) || 'JAKARTA BARAT').toUpperCase();
+
+        document.getElementById('prev-no').textContent = 'No.   ' + (nomor || '...');
+        document.getElementById('prev-nama').textContent = 'Yth.  ' + (nama || '...');
+        document.getElementById('prev-alamat').textContent = alamat || '...';
+        document.getElementById('prev-kota').textContent = kota;
+      }
+
+      function fillForm(rec) {
+        document.getElementById('f-nomor').value = rec.nomor || '';
+        document.getElementById('f-nama').value = rec.nama || '';
+        document.getElementById('f-alamat').value = rec.alamat || '';
+        state.kotaManual = false;
+        const _det = detectCityDetailed(rec.alamat);
+        document.getElementById('f-kota').value = rec.kota || _det.city || '';
+        if (rec.kota) setKotaBadge(_det.confident ? 'auto' : 'manual', _det.confident ? (_det.reason === 'zip' ? 'Otomatis (kode pos)' : 'Otomatis dari alamat') : 'Dari data surat');
+        else if (_det.confident) setKotaBadge('auto', _det.reason === 'zip' ? 'Otomatis (kode pos)' : 'Otomatis dari alamat');
+        else setKotaBadge('warn', 'Alamat kurang jelas — pilih kota');
+        document.getElementById('f-tgl-tu').value = rec.tglTu || todayDDMMYYYY();
+        document.getElementById('f-tgl-kirim').value = rec.tglKirim || todayDDMMYYYY();
+        const sel = document.getElementById('f-layanan');
+        const lay = rec.layanan || 'POS';
+        if ([...sel.options].some(o => o.value === lay)) {
+          sel.value = lay;
+        } else {
+          const opt = document.createElement('option');
+          opt.value = lay;
+          opt.textContent = lay;
+          sel.appendChild(opt);
+          sel.value = lay;
+        }
+        document.getElementById('f-status').value = rec.status || '';
+        document.getElementById('f-resi').value = rec.resi || '';
+        updatePreviewFromForm();
+      }
+
+      function getFilteredRecords() {
+        const q = document.getElementById('search-input').value.trim().toLowerCase();
+        const lay = document.getElementById('filter-layanan').value;
+        return state.records.filter(rec => {
+          if (lay && !String(rec.layanan || '').toUpperCase().includes(lay)) return false;
+          if (!q) return true;
+          const hay = [rec.nomor, rec.nama, rec.alamat, rec.resi, rec.status, rec.kota].join(' ').toLowerCase();
+          return hay.includes(q);
+        });
+      }
+
+      function renderRecords() {
+        const list = document.getElementById('record-list');
+        const filtered = getFilteredRecords();
+        document.getElementById('row-stats').textContent = filtered.length + ' dari ' + state.records.length + ' baris';
+
+        if (filtered.length === 0) {
+          list.innerHTML = '<div class="text-center py-10 px-4 text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">Belum ada data surat yang cocok di tab <strong>' + escapeHtml(state.month) + '</strong>.</div>';
+          updateBatchUI(filtered);
+          return;
+        }
+
+        list.innerHTML = filtered.map((rec, idx) => {
+          const key = makeKey(rec, idx);
+          const isChecked = state.selectedKeys.has(key);
+          const isActive = state.activeKey === key;
+          const statusBadge = rec.status
+            ? '<span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">' + escapeHtml(rec.status) + '</span>'
+            : '';
+          const layananBadge = rec.layanan
+            ? '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">' + escapeHtml(rec.layanan) + '</span>'
+            : '';
+
+          return (
+            '<div data-key="' + escapeHtml(key) + '" class="record-card flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ' +
+            (isActive ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900/10' : 'border-slate-200 hover:border-slate-300 bg-white') + '">' +
+              '<input type="checkbox" data-check-key="' + escapeHtml(key) + '" ' + (isChecked ? 'checked' : '') + ' class="mt-1 rounded border-slate-300 text-slate-900 focus:ring-slate-900 shrink-0" />' +
+              '<div class="min-w-0 flex-1 space-y-1">' +
+                '<div class="flex items-start justify-between gap-2">' +
+                  '<div class="text-[11px] font-bold text-slate-900 truncate">' + escapeHtml(rec.nomor || '(Tanpa Nomor)') + '</div>' +
+                  '<div class="flex items-center gap-1 shrink-0">' + layananBadge + statusBadge + '</div>' +
+                '</div>' +
+                '<div class="text-xs font-semibold text-slate-800 line-clamp-1">' + escapeHtml(rec.nama) + '</div>' +
+                '<div class="text-[11px] text-slate-500 line-clamp-2">' + escapeHtml(rec.alamat) + '</div>' +
+                '<div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-400 pt-0.5">' +
+                  (rec.tglKirim ? '<span>Kirim: ' + escapeHtml(rec.tglKirim) + '</span>' : '') +
+                  (rec.resi ? '<span>Resi: ' + escapeHtml(rec.resi) + '</span>' : '') +
+                  '<span class="font-semibold text-slate-600">' + escapeHtml(rec.kota || detectCity(rec.alamat)) + '</span>' +
+                '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        // Bind events
+        list.querySelectorAll('.record-card').forEach((card) => {
+          card.addEventListener('click', (e) => {
+            if (e.target && e.target.matches('input[type="checkbox"]')) return;
+            const key = card.getAttribute('data-key');
+            const rec = filtered.find((r, i) => makeKey(r, i) === key);
+            if (!rec) return;
+            state.activeKey = key;
+            fillForm(rec);
+            renderRecords();
+          });
+        });
+
+        list.querySelectorAll('input[data-check-key]').forEach((cb) => {
+          cb.addEventListener('change', (e) => {
+            e.stopPropagation();
+            const key = cb.getAttribute('data-check-key');
+            if (cb.checked) state.selectedKeys.add(key);
+            else state.selectedKeys.delete(key);
+            updateBatchUI(filtered);
+          });
+        });
+
+        updateBatchUI(filtered);
+      }
+
+      function updateBatchUI(filtered) {
+        const count = state.selectedKeys.size;
+        document.getElementById('selected-count').textContent = count + ' dipilih';
+        document.getElementById('btn-print-selected').disabled = count === 0;
+        const selectAll = document.getElementById('select-all');
+        if (filtered.length > 0 && filtered.every((r, i) => state.selectedKeys.has(makeKey(r, i)))) {
+          selectAll.checked = true;
+          selectAll.indeterminate = false;
+        } else if (count > 0) {
+          selectAll.checked = false;
+          selectAll.indeterminate = true;
+        } else {
+          selectAll.checked = false;
+          selectAll.indeterminate = false;
+        }
+      }
+
+      async function loadData() {
+        updateConnectionBadge();
+        state.selectedKeys.clear();
+        state.activeKey = null;
+
+        const monthLabel = state.month === 'ALL' ? 'Semua Tab' : state.month;
+        document.getElementById('month-tab').value = state.month;
+        const tm = document.getElementById('table-month');
+        if (tm) tm.value = state.month;
+        const rm = document.getElementById('resi-month');
+        if (rm) rm.value = state.month;
+
+        if (!state.apiUrl) {
+          if (state.year === '2027') {
+            state.records = [];
+            renderRecords();
+            renderFullTable();
+            showToast('Mode Demo 2027 masih kosong — siap diisi saat ganti tahun.');
+            return;
+          }
+          state.records = getLocalRecordsForMonth(state.month);
+          renderRecords();
+          renderFullTable();
+          if (state.view === 'tj103') { renderTjRecordList(); renderTjPreview(); }
+          if (state.records.length > 0) {
+            state.activeKey = makeKey(state.records[0], 0);
+            fillForm(state.records[0]);
+            renderRecords();
+          }
+          return;
+        }
+
+        const list = document.getElementById('record-list');
+        list.innerHTML = '<div class="text-center py-8 text-xs text-slate-500">Memuat data ' + escapeHtml(state.year + ' / ' + monthLabel) + ' dari Google Sheets...</div>';
+
+        try {
+          const sep = state.apiUrl.includes('?') ? '&' : '?';
+          const url = state.apiUrl + sep + 'year=' + encodeURIComponent(state.year) + '&sheet=' + encodeURIComponent(state.month);
+          const res = await fetch(url);
+          const json = await res.json();
+          if (!json.ok) throw new Error(json.error || 'Gagal membaca spreadsheet');
+
+          state.records = (json.data || []).map(r => ({
+            ...r,
+            tab: r.tab || (state.month === 'ALL' ? '-' : state.month),
+            kota: r.kota || detectCity(r.alamat)
+          }));
+          renderRecords();
+          renderFullTable();
+          if (state.records.length > 0) {
+            state.activeKey = makeKey(state.records[0], 0);
+            fillForm(state.records[0]);
+            renderRecords();
+          }
+          showToast('Memuat ' + state.records.length + ' surat (' + state.year + ' / ' + monthLabel + ').');
+        } catch (err) {
+          showToast('Gagal terhubung ke Apps Script: ' + err.message, true);
+          state.records = state.year === '2026' ? getLocalRecordsForMonth(state.month) : [];
+          renderRecords();
+          renderFullTable();
+        }
+      }
+
+      function buildPrintHTML(items) {
+        const presetClass = state.preset === 'dl' ? ' preset-dl' : state.preset === 'c5' ? ' preset-c5' : '';
+        return items.map(rec => {
+          const nomor = escapeHtml(normalizeNomor(rec.nomor));
+          const nama = escapeHtml(normalizeNama(rec.nama));
+          const alamat = escapeHtml(rec.alamat || '');
+          const kota = escapeHtml((rec.kota || detectCity(rec.alamat) || 'JAKARTA BARAT').toUpperCase());
+          return (
+            '<div class="env-paper print-page' + presetClass + '">' +
+              '<div class="env-content-layer env-font">' +
+                '<div class="env-no">No. &nbsp;&nbsp;' + nomor + '</div>' +
+                '<div class="env-to">' +
+                  '<div>Yth. &nbsp;' + nama + '</div>' +
+                  '<div style="white-space: pre-line;">' + alamat + '</div>' +
+                  '<div style="margin-top: 2px;">Di-</div>' +
+                  '<div class="env-city">' + kota + '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      function printItems(items) {
+        if (!items || items.length === 0) {
+          showToast('Tidak ada data amplop untuk dicetak.', true);
+          return;
+        }
+        const root = document.getElementById('print-root');
+        root.innerHTML = buildPrintHTML(items);
+
+        // Dynamically set @page size to match selected preset
+        let pageStyle = document.getElementById('dynamic-page-style');
+        if (!pageStyle) {
+          pageStyle = document.createElement('style');
+          pageStyle.id = 'dynamic-page-style';
+          document.head.appendChild(pageStyle);
+        }
+        const dims = state.preset === 'dl' ? '220mm 110mm' : state.preset === 'c5' ? '229mm 162mm' : '240mm 110mm';
+        pageStyle.textContent = '@media print { @page { size: ' + dims + ' landscape; margin: 0; } }';
+
+        window.print();
+      }
+
+      async function saveRecord(andPrint) {
+        const rec = {
+          rowIndex: Date.now(),
+          nomor: document.getElementById('f-nomor').value.trim(),
+          nama: document.getElementById('f-nama').value.trim(),
+          alamat: document.getElementById('f-alamat').value.trim(),
+          kota: (document.getElementById('f-kota').value.trim() || detectCity(document.getElementById('f-alamat').value)).toUpperCase(),
+          tglTu: document.getElementById('f-tgl-tu').value.trim() || todayDDMMYYYY(),
+          tglKirim: document.getElementById('f-tgl-kirim').value.trim() || todayDDMMYYYY(),
+          layanan: document.getElementById('f-layanan').value,
+          status: document.getElementById('f-status').value.trim(),
+          resi: document.getElementById('f-resi').value.trim(),
+          resi2: ''
+        };
+
+        if (!rec.nomor || !rec.nama || !rec.alamat) {
+          showToast('Nomor surat, nama penerima, dan alamat wajib diisi.', true);
+          return;
+        }
+
+        if (state.apiUrl) {
+          try {
+            const btn = document.getElementById('btn-save');
+            btn.disabled = true;
+            btn.textContent = 'Menyimpan...';
+            const res = await fetch(state.apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({ year: state.year, sheet: state.month === 'ALL' ? 'DES' : state.month, ...rec })
+            });
+            const json = await res.json();
+            btn.disabled = false;
+            btn.textContent = 'Simpan ke Database';
+            if (!json.ok) throw new Error(json.error || 'Gagal menyimpan ke Google Sheets');
+            rec.rowIndex = json.rowIndex || rec.rowIndex;
+            state.records.unshift(rec);
+            renderRecords();
+            showToast('Data tersimpan ke Google Sheets (tab ' + state.month + ')!');
+          } catch (err) {
+            const btn = document.getElementById('btn-save');
+            btn.disabled = false;
+            btn.textContent = 'Simpan ke Database';
+            showToast('Gagal simpan ke Sheets: ' + err.message, true);
+            return;
+          }
+        } else {
+          if (!state.localDb[state.month]) state.localDb[state.month] = [];
+          state.localDb[state.month].unshift(rec);
+          writeStore(STORAGE_KEY_LOCAL, state.localDb);
+          state.records.unshift(rec);
+          renderRecords();
+          showToast('Tersimpan di mode demo lokal (tab ' + state.month + ').');
+        }
+
+        if (andPrint) {
+          printItems([rec]);
+        }
+      }
+
+      function exportCSV() {
+        const rows = state.records;
+        if (rows.length === 0) {
+          showToast('Tidak ada data untuk diunduh.', true);
+          return;
+        }
+        const headers = ['NOMOR SURAT', 'NAMA PENERIMA', 'ALAMAT PENERIMA', 'TANGGAL KE-TU', 'TANGGAL DIKIRIM', 'LAYANAN', 'STATUS', 'RESI', 'RESI 2', 'KOTA TUJUAN'];
+        const csvCell = (v) => '"' + String(v || '').replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"';
+        const lines = [headers.join(',')];
+        rows.forEach(r => {
+          lines.push([
+            r.nomor, r.nama, r.alamat, r.tglTu, r.tglKirim,
+            r.layanan, r.status, r.resi, r.resi2, r.kota || detectCity(r.alamat)
+          ].map(csvCell).join(','));
+        });
+        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'Pengiriman_Surat_2026_' + state.month + '.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+        showToast('File CSV berhasil diunduh.');
+      }
+
+      function exportJSON() {
+        const payload = {
+          spreadsheet: 'Pengiriman Surat 2026',
+          tab: state.month,
+          exportedAt: new Date().toISOString(),
+          data: state.records
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'Pengiriman_Surat_2026_' + state.month + '.json';
+        a.click();
+        URL.revokeObjectURL(a.href);
+        showToast('Backup JSON berhasil diunduh.');
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast('Kode Apps Script berhasil disalin!')).catch(() => fallbackCopy(text));
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('Kode Apps Script berhasil disalin!');
+        } catch (err) {
+          showToast('Gagal menyalin otomatis. Blok lalu tekan Ctrl+C.', true);
+        }
+        document.body.removeChild(ta);
+      }
+
+      // Modal helpers
+      function openModal(id) {
+        const m = document.getElementById(id);
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+      }
+      function closeModal(id) {
+        const m = document.getElementById(id);
+        m.classList.add('hidden');
+        m.classList.remove('flex');
+      }
+
+      state.parsedResi = [];
+
+      function normRef(str) {
+        return String(str || '')
+          .toUpperCase()
+          .replace(/^NO\.?\s*/i, '')
+          .replace(/\s+/g, '')
+          .trim();
+      }
+
+      function nameTokens(str) {
+        return String(str || '')
+          .toUpperCase()
+          .replace(/[^A-Z0-9\s]/g, ' ')
+          .split(/\s+/)
+          .filter(w => w.length >= 3 && !['SDR', 'SDRI', 'YTH', 'KEPADA', 'BAPAK', 'IBU', 'PT', 'CV', 'TBK', 'DAN', 'DARI', 'SE', 'SH', 'MKN', 'PERSERO', 'DIREKTUR', 'UTAMA', 'KEPALA', 'KANTOR'].includes(w));
+      }
+
+      function tokenOverlapScore(a, b) {
+        const ta = nameTokens(a);
+        const tb = new Set(nameTokens(b));
+        if (ta.length === 0 || tb.size === 0) return 0;
+        let hit = 0;
+        ta.forEach(t => { if (tb.has(t)) hit++; });
+        return hit / Math.max(ta.length, tb.size);
+      }
+
+      function parsePosPdfPageText(rawText, pageNum) {
+        const text = String(rawText || '').replace(/\r/g, '\n');
+
+        // 1. No. Resi PosAja! (e.g. P267YA9CK6P42U, P26SNX454AAQAQ, or P2601030053605)
+        const resiMatches = text.match(/\bP[A-Z0-9]{10,16}\b/g) || [];
+        const resi = resiMatches.find(code => /^P\d{2}[A-Z0-9]{10,14}$/.test(code)) || resiMatches[0] || '';
+
+        // 2. Ref.Pengiriman (matches Nomor Surat / Col A)
+        let ref = '';
+        const refMatch = text.match(/Ref\.?\s*Pengiriman\s*[:\-]?\s*([A-Z0-9.\-\/\s]{6,55}?)(?=\s*Kode\s*Transaksi|\s*ID\s*Pel|\n|$)/i);
+        if (refMatch) ref = refMatch[1].trim();
+        if (!ref) {
+          const fallbackRef = text.match(/[A-Z]{2}\.\d{2}\.\d{2}\/\d+[\-\/A-Z0-9.]+/i);
+          if (fallbackRef) ref = fallbackRef[0].trim();
+        }
+
+        // 3. Kepada / Penerima
+        let kepada = '';
+        const kepMatch = text.match(/Kepada\s*[:\-]?\s*([^\n]+(?:\n[^\n]+)?)/i);
+        if (kepMatch) {
+          kepada = kepMatch[1].split(/MENARA|GEDUNG|KOMP|JL\.|JALAN|TELP|KOTA\s+ADM/i)[0].replace(/\s+/g, ' ').trim();
+        }
+        if (!kepada) {
+          const penMatch = text.match(/Penerima\s*[:\-]?\s*([^\n]+)/i);
+          if (penMatch) kepada = penMatch[1].trim();
+        }
+
+        // 4. Tanggal Posting / Transaksi
+        let tanggal = '';
+        const tglMatch = text.match(/Tanggal\s*(?:Posting|Transaksi)\s*[:\-]?\s*([0-9]{1,2}[\-\/][A-Za-z0-9]+[\-\/][0-9]{4})/i);
+        if (tglMatch) tanggal = tglMatch[1].trim();
+
+        return { pageNum, resi, ref, kepada, tanggal, selected: true, matchedIdx: -1, matchNote: '' };
+      }
+
+      function matchParsedResiToRecords() {
+        const usedIndices = new Set();
+        state.parsedResi.forEach(item => {
+          const nRef = normRef(item.ref);
+          let bestIdx = -1;
+          let note = 'Tidak ditemukan di tab ' + state.month;
+
+          if (nRef) {
+            const refMatches = [];
+            state.records.forEach((rec, idx) => {
+              if (normRef(rec.nomor) === nRef) refMatches.push(idx);
+            });
+
+            if (refMatches.length === 1) {
+              bestIdx = refMatches[0];
+              note = 'Cocok Nomor Surat';
+            } else if (refMatches.length > 1) {
+              let bestScore = -1;
+              refMatches.forEach(idx => {
+                if (usedIndices.has(idx)) return;
+                const sc = tokenOverlapScore(item.kepada, state.records[idx].nama);
+                if (sc > bestScore) { bestScore = sc; bestIdx = idx; }
+              });
+              if (bestIdx === -1) bestIdx = refMatches[0];
+              note = bestScore > 0 ? 'Cocok No. Surat + Nama' : 'Cek (No. Surat ganda)';
+            }
+          }
+
+          // Fallback by recipient name overlap
+          if (bestIdx === -1 && item.kepada) {
+            let bestScore = 0;
+            state.records.forEach((rec, idx) => {
+              if (usedIndices.has(idx)) return;
+              const sc = tokenOverlapScore(item.kepada, rec.nama);
+              if (sc > bestScore) { bestScore = sc; bestIdx = idx; }
+            });
+            if (bestScore >= 0.45) {
+              note = 'Cocok Nama (cek ulang)';
+            } else {
+              bestIdx = -1;
+            }
+          }
+
+          if (bestIdx !== -1) usedIndices.add(bestIdx);
+          item.matchedIdx = bestIdx;
+          item.matchNote = note;
+          item.selected = (bestIdx !== -1 && Boolean(item.resi));
+        });
+      }
+
+      function renderResiResults() {
+        const bar = document.getElementById('resi-summary-bar');
+        const wrap = document.getElementById('resi-results-wrap');
+        const body = document.getElementById('resi-results-body');
+        const applyBtn = document.getElementById('btn-apply-resi');
+        if (!bar || !wrap || !body) return;
+
+        if (!state.parsedResi || state.parsedResi.length === 0) {
+          bar.classList.add('hidden');
+          bar.classList.remove('flex');
+          wrap.classList.add('hidden');
+          return;
+        }
+
+        bar.classList.remove('hidden');
+        bar.classList.add('flex');
+        wrap.classList.remove('hidden');
+
+        const matchedCount = state.parsedResi.filter(x => x.matchedIdx !== -1 && x.resi).length;
+        const missCount = state.parsedResi.length - matchedCount;
+        document.getElementById('resi-count-match').textContent = matchedCount + ' cocok';
+        document.getElementById('resi-count-miss').textContent = missCount + ' belum cocok';
+        const selectedCount = state.parsedResi.filter(x => x.selected && x.matchedIdx !== -1 && x.resi).length;
+        applyBtn.disabled = selectedCount === 0;
+        applyBtn.textContent = selectedCount > 0 ? 'Simpan ' + selectedCount + ' No. Resi ke Sheet' : 'Simpan No. Resi ke Sheet';
+
+        body.innerHTML = state.parsedResi.map((item, i) => {
+          const rec = item.matchedIdx !== -1 ? state.records[item.matchedIdx] : null;
+          const badgeCls = rec
+            ? (item.matchNote.includes('cek') || item.matchNote.includes('ganda')
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : 'bg-emerald-50 text-emerald-800 border-emerald-200')
+            : 'bg-rose-50 text-rose-700 border-rose-200';
+
+          const options = '<option value="-1">— Tidak dicocokkan —</option>' +
+            state.records.map((r, rIdx) => {
+              const sel = rIdx === item.matchedIdx ? ' selected' : '';
+              return '<option value="' + rIdx + '"' + sel + '>' + escapeHtml((r.tab || state.month) + ' | ' + r.nomor + ' — ' + r.nama.slice(0, 32)) + '</option>';
+            }).join('');
+
+          return (
+            '<tr class="hover:bg-slate-50 align-top">' +
+              '<td class="px-3 py-2.5 text-center">' +
+                '<input type="checkbox" data-resi-idx="' + i + '" ' + (item.selected ? 'checked' : '') + ' ' + (!rec || !item.resi ? 'disabled' : '') + ' class="rounded border-slate-300 text-slate-900" />' +
+              '</td>' +
+              '<td class="px-3 py-2.5 font-semibold text-slate-600">' + item.pageNum + '</td>' +
+              '<td class="px-3 py-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">' + escapeHtml(item.resi || '-') + '</td>' +
+              '<td class="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">' + escapeHtml(item.ref || '-') + '</td>' +
+              '<td class="px-3 py-2.5 text-slate-600 max-w-[200px]">' + escapeHtml(item.kepada || '-') + '</td>' +
+              '<td class="px-3 py-2.5 min-w-[220px]">' +
+                '<select data-resi-map="' + i + '" class="w-full text-[11px] border border-slate-300 rounded-lg px-2 py-1.5 bg-white">' + options + '</select>' +
+              '</td>' +
+              '<td class="px-3 py-2.5 whitespace-nowrap">' +
+                '<span class="px-2 py-0.5 rounded border text-[10px] font-semibold ' + badgeCls + '">' + escapeHtml(item.matchNote) + '</span>' +
+              '</td>' +
+            '</tr>'
+          );
+        }).join('');
+
+        body.querySelectorAll('input[data-resi-idx]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            const idx = Number(cb.getAttribute('data-resi-idx'));
+            state.parsedResi[idx].selected = cb.checked;
+            renderResiResults();
+          });
+        });
+
+        body.querySelectorAll('select[data-resi-map]').forEach(sel => {
+          sel.addEventListener('change', () => {
+            const idx = Number(sel.getAttribute('data-resi-map'));
+            const mapped = Number(sel.value);
+            state.parsedResi[idx].matchedIdx = mapped;
+            state.parsedResi[idx].matchNote = mapped !== -1 ? 'Dipilih manual' : 'Dilewati';
+            state.parsedResi[idx].selected = (mapped !== -1 && Boolean(state.parsedResi[idx].resi));
+            renderResiResults();
+          });
+        });
+      }
+
+      async function handlePdfUpload(file) {
+        if (!file) return;
+        document.getElementById('resi-file-name').textContent = file.name;
+        if (typeof window.pdfjsLib === 'undefined') {
+          showToast('Pembaca PDF belum siap dimuat. Pastikan koneksi internet aktif lalu coba lagi.', true);
+          return;
+        }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        showToast('Membaca ' + file.name + '...');
+        try {
+          const buf = await file.arrayBuffer();
+          const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+          const results = [];
+          for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const tc = await page.getTextContent();
+            const text = tc.items.map(it => it.str).join(' ');
+            const parsed = parsePosPdfPageText(text, p);
+            if (parsed.resi || parsed.ref || parsed.kepada) {
+              results.push(parsed);
+            }
+          }
+          state.parsedResi = results;
+          matchParsedResiToRecords();
+          renderResiResults();
+          showToast('Berhasil membaca ' + results.length + ' halaman resi dari ' + file.name);
+        } catch (err) {
+          showToast('Gagal membaca PDF: ' + err.message, true);
+        }
+      }
+
+      function loadDemoResiPdf() {
+        document.getElementById('resi-file-name').textContent = 'Contoh: BPN 15 DES 2026 B.pdf';
+        // Using the exact first record of DES plus the sample PosAja! structure shown by the user
+        const demoRef = state.records[0] ? state.records[0].nomor : 'IP.02.02/6035-31.73.200/XII/2026';
+        const demoNama = state.records[0] ? state.records[0].nama : 'DIREKTUR UTAMA PT. BANK MANDIRI (PERSERO) Tbk';
+        state.parsedResi = [
+          { pageNum: 1, resi: 'P267YA9CK6P42U', ref: demoRef, kepada: demoNama, tanggal: '15-Dec-2026', selected: true, matchedIdx: -1, matchNote: '' },
+          { pageNum: 2, resi: 'P26SNX454AAQAQ', ref: 'IP.02.02/6091-31.73.200/XII/2026', kepada: 'Penerima PDF Hal. 2', tanggal: '15-Dec-2026', selected: true, matchedIdx: -1, matchNote: '' }
+        ];
+        matchParsedResiToRecords();
+        renderResiResults();
+        showToast('Contoh 2 halaman resi PosAja! berhasil dimuat.');
+      }
+
+      async function applyParsedResiUpdates() {
+        const mode = document.getElementById('resi-mode').value;
+        const chosen = state.parsedResi.filter(x => x.selected && x.matchedIdx !== -1 && x.resi);
+        if (chosen.length === 0) {
+          showToast('Tidak ada resi yang dipilih untuk disimpan.', true);
+          return;
+        }
+
+        const updates = [];
+        chosen.forEach(item => {
+          const rec = state.records[item.matchedIdx];
+          if (!rec) return;
+          const hasResi = String(rec.resi || '').trim() !== '';
+          if (mode === 'fill_empty' && hasResi) return;
+          const targetCol = (mode === 'resi2' && hasResi) ? 'I' : 'H';
+          updates.push({
+            tab: rec.tab || (state.month === 'ALL' ? 'DES' : state.month),
+            rowIndex: rec.rowIndex,
+            resi: item.resi,
+            targetCol: targetCol,
+            recRef: rec
+          });
+        });
+
+        if (updates.length === 0) {
+          showToast('Semua baris terpilih sudah memiliki resi. Ubah mode ke "Timpa" atau "RESI 2".', true);
+          return;
+        }
+
+        if (state.apiUrl) {
+          const btn = document.getElementById('btn-apply-resi');
+          btn.disabled = true;
+          btn.textContent = 'Menyimpan ke Sheet...';
+          try {
+            const payload = {
+              action: 'updateResiBatch',
+              year: state.year,
+              sheet: state.month === 'ALL' ? 'DES' : state.month,
+              updates: updates.map(u => ({ tab: u.tab, rowIndex: u.rowIndex, resi: u.resi, targetCol: u.targetCol }))
+            };
+            const res = await fetch(state.apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            if (!json.ok) throw new Error(json.error || 'Gagal update resi di Google Sheets');
+
+            updates.forEach(u => {
+              if (u.targetCol === 'I') u.recRef.resi2 = u.resi;
+              else u.recRef.resi = u.resi;
+            });
+            renderRecords();
+            renderFullTable();
+            showToast('Berhasil mengisi ' + updates.length + ' No. Resi langsung ke Google Sheets!');
+          } catch (err) {
+            showToast('Gagal menyimpan resi: ' + err.message, true);
+          } finally {
+            renderResiResults();
+          }
+        } else {
+          updates.forEach(u => {
+            if (u.targetCol === 'I') u.recRef.resi2 = u.resi;
+            else u.recRef.resi = u.resi;
+          });
+          writeStore(STORAGE_KEY_LOCAL, state.localDb);
+          renderRecords();
+          renderFullTable();
+          renderResiResults();
+          showToast('Mode Demo: ' + updates.length + ' No. Resi berhasil diisi ke daftar surat.');
+        }
+      }
+
+      state.tjShowGrid = true;
+
+      function getTjConfig() {
+        const marginLeft = parseFloat(document.getElementById('tj-margin-left').value) || 0;
+        const marginTop = parseFloat(document.getElementById('tj-margin-top').value) || 0;
+        const gapX = parseFloat(document.getElementById('tj-gap-x').value) || 0;
+        const gapY = parseFloat(document.getElementById('tj-gap-y').value) || 0;
+        const fontSize = parseFloat(document.getElementById('tj-font-size').value) || 7;
+        const startSlot = Math.max(1, Math.min(12, parseInt(document.getElementById('tj-start-slot').value, 10) || 1));
+        const showNomor = document.getElementById('tj-show-nomor').checked;
+        const showAlamat = document.getElementById('tj-show-alamat').checked;
+        const showKota = document.getElementById('tj-show-kota').checked;
+        const widthMm = marginLeft * 2 + 3 * 64 + 2 * gapX;
+        const heightMm = marginTop * 2 + 4 * 32 + 3 * gapY;
+        return { marginLeft, marginTop, gapX, gapY, fontSize, startSlot, showNomor, showAlamat, showKota, widthMm, heightMm };
+      }
+
+      function getTjChosenItems() {
+        const chosen = [];
+        state.records.forEach((rec, i) => {
+          if (state.selectedKeys.has(makeKey(rec, i))) chosen.push(rec);
+        });
+        return chosen;
+      }
+
+      function buildTjSheetInner(itemsSlice, cfg, isPreview) {
+        const cells = [];
+        for (let slot = 0; slot < 12; slot++) {
+          const item = itemsSlice[slot];
+          const borderCls = (isPreview && state.tjShowGrid) ? ' show-border' : '';
+          if (!item) {
+            cells.push('<div class="tj-cell empty-slot' + borderCls + '" style="font-size:' + cfg.fontSize + 'pt;">' +
+              (isPreview && state.tjShowGrid ? '<div style="text-align:center;color:#94a3b8;font-family:Inter,sans-serif;font-size:7pt;">Kotak ' + (slot + 1) + '</div>' : '') +
+              '</div>');
+          } else {
+            const no = escapeHtml(normalizeNomor(item.nomor));
+            const nama = escapeHtml(normalizeNama(item.nama));
+            const alamat = escapeHtml(item.alamat || '');
+            const kota = escapeHtml((item.kota || detectCity(item.alamat) || '').toUpperCase());
+            cells.push(
+              '<div class="tj-cell' + borderCls + '" style="font-size:' + cfg.fontSize + 'pt;">' +
+                (cfg.showNomor && no ? '<div style="font-size:' + Math.max(5.5, cfg.fontSize - 1) + 'pt;font-weight:700;margin-bottom:0.6mm;">No. ' + no + '</div>' : '') +
+                '<div style="font-weight:700;">Yth. ' + nama + '</div>' +
+                (cfg.showAlamat && alamat ? '<div style="font-weight:400;margin-top:0.5mm;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">' + alamat + '</div>' : '') +
+                (cfg.showKota && kota ? '<div style="font-weight:700;text-decoration:underline;text-align:center;margin-top:0.8mm;">' + kota + '</div>' : '') +
+              '</div>'
+            );
+          }
+        }
+        return '<div class="tj-grid" style="padding:' + cfg.marginTop + 'mm ' + cfg.marginLeft + 'mm;column-gap:' + cfg.gapX + 'mm;row-gap:' + cfg.gapY + 'mm;">' + cells.join('') + '</div>';
+      }
+
+      function renderTjPreview() {
+        const sheetEl = document.getElementById('tj-live-sheet');
+        const box = document.getElementById('tj-scale-box');
+        const wrap = document.getElementById('tj-preview-wrap');
+        if (!sheetEl || !box || !wrap) return;
+
+        const cfg = getTjConfig();
+        document.getElementById('tj-sheet-info').textContent = 'Kertas: ' + cfg.widthMm.toFixed(1) + ' × ' + cfg.heightMm.toFixed(1) + ' mm';
+
+        // If nothing checked, preview the first up to 12 records so it's never blank
+        const chosen = getTjChosenItems();
+        const source = chosen.length > 0 ? chosen : state.records.slice(0, 12);
+        const offset = cfg.startSlot - 1;
+        const pageSlots = new Array(12).fill(null);
+        for (let i = 0; i < source.length && (offset + i) < 12; i++) {
+          pageSlots[offset + i] = source[i];
+        }
+
+        sheetEl.style.width = cfg.widthMm + 'mm';
+        sheetEl.style.height = cfg.heightMm + 'mm';
+        sheetEl.innerHTML = buildTjSheetInner(pageSlots, cfg, true);
+
+        sheetEl.style.transform = 'scale(1)';
+        const nativeW = sheetEl.offsetWidth;
+        const nativeH = sheetEl.offsetHeight;
+        const availW = Math.max(240, wrap.clientWidth - 24);
+        const scale = Math.min(1, availW / nativeW);
+        sheetEl.style.transform = 'scale(' + scale + ')';
+        box.style.width = Math.round(nativeW * scale) + 'px';
+        box.style.height = Math.round(nativeH * scale) + 'px';
+        box.style.margin = '0 auto';
+
+        const countInfo = chosen.length > 0
+          ? chosen.length + ' surat dipilih (' + Math.ceil((offset + chosen.length) / 12) + ' lembar)'
+          : 'Belum dipilih — pratinjau menampilkan ' + source.length + ' surat pertama';
+        document.getElementById('tj-selected-info').textContent = countInfo;
+      }
+
+      function renderTjRecordList() {
+        const list = document.getElementById('tj-record-list');
+        if (!list) return;
+        const q = (document.getElementById('tj-search').value || '').trim().toLowerCase();
+        const items = state.records
+          .map((rec, i) => ({ rec, key: makeKey(rec, i) }))
+          .filter(x => {
+            if (!q) return true;
+            return [x.rec.nomor, x.rec.nama, x.rec.alamat, x.rec.kota].join(' ').toLowerCase().includes(q);
+          });
+
+        if (items.length === 0) {
+          list.innerHTML = '<div class="text-center py-6 text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">Tidak ada surat yang cocok.</div>';
+          return;
+        }
+
+        list.innerHTML = items.map(x => {
+          const checked = state.selectedKeys.has(x.key);
+          return (
+            '<label class="flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ' +
+            (checked ? 'border-slate-900 bg-slate-50' : 'border-slate-200 hover:border-slate-300 bg-white') + '">' +
+              '<input type="checkbox" data-tj-key="' + escapeHtml(x.key) + '" ' + (checked ? 'checked' : '') + ' class="mt-0.5 rounded border-slate-300 text-slate-900 shrink-0" />' +
+              '<div class="min-w-0 flex-1">' +
+                '<div class="text-[11px] font-bold text-slate-900 truncate">' + escapeHtml(x.rec.nomor || '(Tanpa Nomor)') + '</div>' +
+                '<div class="text-[11px] text-slate-700 truncate">' + escapeHtml(x.rec.nama) + '</div>' +
+              '</div>' +
+            '</label>'
+          );
+        }).join('');
+
+        list.querySelectorAll('input[data-tj-key]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            const k = cb.getAttribute('data-tj-key');
+            if (cb.checked) state.selectedKeys.add(k);
+            else state.selectedKeys.delete(k);
+            renderTjRecordList();
+            renderTjPreview();
+            renderRecords();
+          });
+        });
+      }
+
+      function printTjStickers() {
+        const chosen = getTjChosenItems();
+        if (chosen.length === 0) {
+          showToast('Centang minimal 1 surat di daftar sebelah kanan untuk mencetak stiker.', true);
+          return;
+        }
+        const cfg = getTjConfig();
+        const offset = cfg.startSlot - 1;
+        const padded = new Array(offset).fill(null).concat(chosen);
+        const pagesHtml = [];
+        for (let i = 0; i < padded.length; i += 12) {
+          const slice = padded.slice(i, i + 12);
+          while (slice.length < 12) slice.push(null);
+          pagesHtml.push(
+            '<div class="tj-sheet print-page" style="width:' + cfg.widthMm + 'mm;height:' + cfg.heightMm + 'mm;">' +
+              buildTjSheetInner(slice, cfg, false) +
+            '</div>'
+          );
+        }
+
+        document.getElementById('print-root').innerHTML = pagesHtml.join('');
+        let pageStyle = document.getElementById('dynamic-page-style');
+        if (!pageStyle) {
+          pageStyle = document.createElement('style');
+          pageStyle.id = 'dynamic-page-style';
+          document.head.appendChild(pageStyle);
+        }
+        pageStyle.textContent = '@media print { @page { size: ' + cfg.widthMm.toFixed(1) + 'mm ' + cfg.heightMm.toFixed(1) + 'mm; margin: 0; } }';
+        window.print();
+      }
+
+      // Initialize
+      function init() {
+        state.apiUrl = readStore(STORAGE_KEY_API, '');
+        state.localDb = readStore(STORAGE_KEY_LOCAL, SAMPLE_DATA);
+        const cal = readStore(STORAGE_KEY_CAL, { ox: 0, oy: 0, fs: 10, preset: 'dinas' });
+        document.getElementById('offset-x').value = cal.ox;
+        document.getElementById('offset-y').value = cal.oy;
+        document.getElementById('font-size').value = cal.fs;
+        state.preset = cal.preset || 'dinas';
+        document.getElementById('preset-size').value = state.preset;
+        document.getElementById('api-url-input').value = state.apiUrl;
+        document.getElementById('apps-script-code').textContent = APPS_SCRIPT_TEMPLATE;
+
+        // Live form listeners with instant Kota Tujuan auto-detection
+        ['f-nomor', 'f-nama'].forEach(id => {
+          document.getElementById(id).addEventListener('input', updatePreviewFromForm);
+        });
+
+        document.getElementById('f-alamat').addEventListener('input', () => {
+          const alamatVal = document.getElementById('f-alamat').value;
+          const det = detectCityDetailed(alamatVal);
+          if (!state.kotaManual) {
+            document.getElementById('f-kota').value = det.city;
+            if (!alamatVal.trim()) setKotaBadge('auto', 'Menunggu alamat...');
+            else if (det.confident) setKotaBadge('auto', det.reason === 'zip' ? 'Otomatis (kode pos)' : 'Otomatis dari alamat');
+            else setKotaBadge('warn', 'Alamat kurang jelas — pilih kota');
+          }
+          updatePreviewFromForm();
+        });
+
+        document.getElementById('f-kota').addEventListener('input', () => {
+          const val = document.getElementById('f-kota').value.trim();
+          state.kotaManual = Boolean(val);
+          if (val) setKotaBadge('manual', 'Dipilih / diedit manual');
+          else {
+            const det = detectCityDetailed(document.getElementById('f-alamat').value);
+            setKotaBadge(det.confident ? 'auto' : 'warn', det.confident ? 'Otomatis dari alamat' : 'Alamat kurang jelas — pilih kota');
+          }
+          updatePreviewFromForm();
+        });
+
+        document.querySelectorAll('button[data-pick-kota]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const picked = btn.getAttribute('data-pick-kota');
+            document.getElementById('f-kota').value = picked;
+            state.kotaManual = true;
+            setKotaBadge('manual', 'Dipilih: ' + picked);
+            updatePreviewFromForm();
+          });
+        });
+
+        ['offset-x', 'offset-y', 'font-size'].forEach(id => {
+          document.getElementById(id).addEventListener('input', applyCalibration);
+        });
+
+        document.getElementById('preset-size').addEventListener('change', (e) => {
+          state.preset = e.target.value;
+          applyPresetUI();
+          applyCalibration();
+        });
+
+        document.getElementById('btn-toggle-guides').addEventListener('click', (e) => {
+          state.showGuides = !state.showGuides;
+          document.getElementById('preview-guides').style.display = state.showGuides ? 'block' : 'none';
+          document.getElementById('preview-guide-label').style.display = state.showGuides ? 'block' : 'none';
+          const kz = document.getElementById('preview-kop-zone');
+          if (kz) kz.style.display = (state.showGuides && state.preset === 'dinas') ? 'flex' : 'none';
+          e.target.textContent = state.showGuides ? 'Grid: On' : 'Grid: Off';
+        });
+
+        document.getElementById('btn-print-current').addEventListener('click', () => {
+          printItems([{
+            nomor: document.getElementById('f-nomor').value,
+            nama: document.getElementById('f-nama').value,
+            alamat: document.getElementById('f-alamat').value,
+            kota: document.getElementById('f-kota').value || detectCity(document.getElementById('f-alamat').value)
+          }]);
+        });
+
+        document.getElementById('envelope-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          saveRecord(false);
+        });
+
+        document.getElementById('btn-save-and-print').addEventListener('click', () => saveRecord(true));
+
+        document.getElementById('btn-reset-form').addEventListener('click', () => {
+          document.getElementById('envelope-form').reset();
+          document.getElementById('f-tgl-tu').value = todayDDMMYYYY();
+          document.getElementById('f-tgl-kirim').value = todayDDMMYYYY();
+          state.activeKey = null;
+          state.kotaManual = false;
+          setKotaBadge('auto', 'Menunggu alamat...');
+          updatePreviewFromForm();
+          renderRecords();
+        });
+
+        document.getElementById('tab-btn-print').addEventListener('click', () => switchView('print'));
+        document.getElementById('tab-btn-table').addEventListener('click', () => switchView('table'));
+        document.getElementById('tab-btn-resi').addEventListener('click', () => switchView('resi'));
+        document.getElementById('tab-btn-tj103').addEventListener('click', () => switchView('tj103'));
+
+        ['tj-start-slot', 'tj-margin-left', 'tj-margin-top', 'tj-gap-x', 'tj-gap-y', 'tj-font-size', 'tj-show-nomor', 'tj-show-alamat', 'tj-show-kota'].forEach(id => {
+          document.getElementById(id).addEventListener('input', renderTjPreview);
+          document.getElementById(id).addEventListener('change', renderTjPreview);
+        });
+        document.getElementById('btn-tj-toggle-grid').addEventListener('click', (e) => {
+          state.tjShowGrid = !state.tjShowGrid;
+          e.target.textContent = state.tjShowGrid ? 'Batas: On' : 'Batas: Off';
+          renderTjPreview();
+        });
+        document.getElementById('btn-tj-print').addEventListener('click', printTjStickers);
+        document.getElementById('tj-search').addEventListener('input', renderTjRecordList);
+        document.getElementById('btn-tj-select-all').addEventListener('click', () => {
+          state.records.forEach((rec, i) => state.selectedKeys.add(makeKey(rec, i)));
+          renderTjRecordList();
+          renderTjPreview();
+          renderRecords();
+        });
+        document.getElementById('btn-tj-clear').addEventListener('click', () => {
+          state.selectedKeys.clear();
+          renderTjRecordList();
+          renderTjPreview();
+          renderRecords();
+        });
+
+        document.getElementById('resi-month').addEventListener('change', (e) => {
+          state.month = e.target.value;
+          loadData().then(() => {
+            if (state.parsedResi.length > 0) {
+              matchParsedResiToRecords();
+              renderResiResults();
+            }
+          });
+        });
+
+        const pdfInput = document.getElementById('pdf-file-input');
+        const dropzone = document.getElementById('pdf-dropzone');
+        document.getElementById('btn-pick-pdf').addEventListener('click', (e) => {
+          e.stopPropagation();
+          pdfInput.click();
+        });
+        dropzone.addEventListener('click', (e) => {
+          if (e.target && e.target.closest('button')) return;
+          pdfInput.click();
+        });
+        pdfInput.addEventListener('change', (e) => {
+          if (e.target.files && e.target.files[0]) handlePdfUpload(e.target.files[0]);
+          e.target.value = '';
+        });
+        dropzone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dropzone.classList.add('border-slate-900', 'bg-slate-100');
+        });
+        dropzone.addEventListener('dragleave', () => {
+          dropzone.classList.remove('border-slate-900', 'bg-slate-100');
+        });
+        dropzone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropzone.classList.remove('border-slate-900', 'bg-slate-100');
+          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+            handlePdfUpload(e.dataTransfer.files[0]);
+          }
+        });
+
+        document.getElementById('btn-demo-pdf').addEventListener('click', (e) => {
+          e.stopPropagation();
+          loadDemoResiPdf();
+        });
+        document.getElementById('btn-clear-resi').addEventListener('click', () => {
+          state.parsedResi = [];
+          renderResiResults();
+        });
+        document.getElementById('btn-apply-resi').addEventListener('click', applyParsedResiUpdates);
+        document.getElementById('resi-check-all').addEventListener('change', (e) => {
+          state.parsedResi.forEach(item => {
+            if (item.matchedIdx !== -1 && item.resi) item.selected = e.target.checked;
+          });
+          renderResiResults();
+        });
+
+        document.getElementById('year-select').addEventListener('change', (e) => {
+          state.year = e.target.value;
+          if (state.year === '2027' && state.month === 'DES') {
+            state.month = 'JAN';
+          }
+          loadData();
+        });
+
+        document.getElementById('month-tab').addEventListener('change', (e) => {
+          state.month = e.target.value;
+          loadData();
+        });
+
+        document.getElementById('table-month').addEventListener('change', (e) => {
+          state.month = e.target.value;
+          loadData();
+        });
+
+        document.getElementById('table-search').addEventListener('input', renderFullTable);
+        document.getElementById('table-status').addEventListener('change', renderFullTable);
+        document.getElementById('btn-table-print-all').addEventListener('click', () => {
+          const items = getTableFiltered();
+          printItems(items);
+        });
+
+        document.getElementById('search-input').addEventListener('input', renderRecords);
+        document.getElementById('filter-layanan').addEventListener('change', renderRecords);
+        document.getElementById('btn-refresh').addEventListener('click', loadData);
+
+        document.getElementById('select-all').addEventListener('change', (e) => {
+          const filtered = getFilteredRecords();
+          if (e.target.checked) {
+            filtered.forEach((r, i) => state.selectedKeys.add(makeKey(r, i)));
+          } else {
+            filtered.forEach((r, i) => state.selectedKeys.delete(makeKey(r, i)));
+          }
+          renderRecords();
+        });
+
+        document.getElementById('btn-print-selected').addEventListener('click', () => {
+          const filtered = getFilteredRecords();
+          const chosen = filtered.filter((r, i) => state.selectedKeys.has(makeKey(r, i)));
+          printItems(chosen);
+        });
+
+        document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+        document.getElementById('btn-export-json').addEventListener('click', exportJSON);
+
+        // Modals
+        document.getElementById('btn-open-settings').addEventListener('click', () => {
+          document.getElementById('api-url-input').value = state.apiUrl;
+          openModal('modal-settings');
+        });
+        document.getElementById('close-settings').addEventListener('click', () => closeModal('modal-settings'));
+        document.getElementById('btn-cancel-settings').addEventListener('click', () => closeModal('modal-settings'));
+        document.getElementById('btn-save-api').addEventListener('click', () => {
+          const val = document.getElementById('api-url-input').value.trim();
+          if (val && !val.startsWith('https://')) {
+            showToast('URL Web App harus diawali https://', true);
+            return;
+          }
+          state.apiUrl = val;
+          writeStore(STORAGE_KEY_API, val);
+          closeModal('modal-settings');
+          loadData();
+        });
+        document.getElementById('btn-clear-api').addEventListener('click', () => {
+          state.apiUrl = '';
+          writeStore(STORAGE_KEY_API, '');
+          document.getElementById('api-url-input').value = '';
+          closeModal('modal-settings');
+          loadData();
+          showToast('Beralih ke mode demo lokal.');
+        });
+
+        document.getElementById('btn-open-script').addEventListener('click', () => openModal('modal-script'));
+        document.getElementById('close-script').addEventListener('click', () => closeModal('modal-script'));
+        document.getElementById('btn-close-script-2').addEventListener('click', () => closeModal('modal-script'));
+        document.getElementById('btn-copy-script').addEventListener('click', () => copyText(APPS_SCRIPT_TEMPLATE));
+
+        window.addEventListener('resize', () => { scaleEnvelopePreview(); if (state.view === 'tj103') renderTjPreview(); });
+
+        applyPresetUI();
+        applyCalibration();
+        loadData();
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
