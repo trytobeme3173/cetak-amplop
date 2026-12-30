@@ -20,7 +20,7 @@
 
     body {
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      background-color: #f7f3ec;
+      background-color: #ffffff;
       color: #0f172a;
     }
 
@@ -342,6 +342,27 @@
         </button>
 
       </form>
+    </div>
+  </div>
+
+    <!-- Jadwal Salat Widget (Pojok Kanan Atas, Jakarta Barat / Kemenag RI, hidden on print) -->
+  <div id="prayer-widget" class="hidden fixed top-5 right-3 sm:right-4 z-40 print:hidden">
+    <button id="prayer-toggle" type="button" title="Lihat jadwal salat hari ini (Jakarta)" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border-2 border-slate-900 shadow-[2px_2px_0_#0f172a] hover:-translate-y-0.5 transition text-left">
+      <span class="text-sm leading-none">&#128332;</span>
+      <span class="flex flex-col leading-tight">
+        <span id="prayer-next-label" class="text-[11px] font-extrabold text-slate-900">Jadwal Salat</span>
+        <span id="prayer-next-sub" class="text-[10px] font-semibold text-emerald-700">Memuat Jakarta...</span>
+      </span>
+    </button>
+    <div id="prayer-popover" class="hidden mt-2 w-60 rounded-2xl bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-3 text-xs">
+      <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200">
+        <div>
+          <div class="font-extrabold text-slate-900">Jadwal Salat Hari Ini</div>
+          <div id="prayer-date" class="text-[10px] font-medium text-slate-500">DKI Jakarta &middot; Kemenag RI</div>
+        </div>
+        <button id="prayer-close" type="button" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center">&times;</button>
+      </div>
+      <div id="prayer-list" class="space-y-1"></div>
     </div>
   </div>
 
@@ -3262,6 +3283,7 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         if (loginEl) loginEl.classList.add('hidden');
         if (shellEl) shellEl.classList.remove('hidden');
         const dockShow = document.getElementById('floating-dock'); if (dockShow) dockShow.classList.remove('hidden');
+        const pwShow = document.getElementById('prayer-widget'); if (pwShow) pwShow.classList.remove('hidden');
         const btnLogout = document.getElementById('btn-logout');
         if (btnLogout && session && session.user) {
           btnLogout.textContent = 'Keluar (' + session.user + ')';
@@ -3275,6 +3297,7 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         const shellEl = document.getElementById('app-shell');
         if (shellEl) shellEl.classList.add('hidden');
         const dockHide = document.getElementById('floating-dock'); if (dockHide) dockHide.classList.add('hidden');
+        const pwHide = document.getElementById('prayer-widget'); if (pwHide) pwHide.classList.add('hidden');
         if (loginEl) loginEl.classList.remove('hidden');
       }
 
@@ -3426,8 +3449,7 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
           const shell = document.getElementById('app-shell');
           const login = document.getElementById('login-screen');
           const onLogin = login && !login.classList.contains('hidden');
-          const onApp = shell && !shell.classList.contains('hidden');
-          const visible = onLogin || onApp;
+          const visible = onLogin;
 
           layer.style.display = visible ? 'block' : 'none';
 
@@ -3480,7 +3502,156 @@ function CARI_KOTA_GOOGLE(alamatPenerima) {
         window.requestAnimationFrame(tick);
       }
 
-        document.addEventListener('DOMContentLoaded', () => { init(); initBouncingTai(); });
+        
+      function initPrayerWidget() {
+        const widget = document.getElementById('prayer-widget');
+        const toggle = document.getElementById('prayer-toggle');
+        const popover = document.getElementById('prayer-popover');
+        const closeBtn = document.getElementById('prayer-close');
+        const listEl = document.getElementById('prayer-list');
+        const dateEl = document.getElementById('prayer-date');
+        const nextLabel = document.getElementById('prayer-next-label');
+        const nextSub = document.getElementById('prayer-next-sub');
+        if (!widget || !toggle || !popover) return;
+
+        toggle.addEventListener('click', (e) => {
+          e.stopPropagation();
+          popover.classList.toggle('hidden');
+        });
+        if (closeBtn) closeBtn.addEventListener('click', () => popover.classList.add('hidden'));
+        document.addEventListener('click', (e) => {
+          if (!widget.contains(e.target)) popover.classList.add('hidden');
+        });
+
+        const CACHE_KEY = 'sitai_prayer_jakarta_v1';
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        const todayKey = yyyy + '-' + mm + '-' + dd;
+
+        let scheduleData = null;
+
+        function parseHHMM(hhmm) {
+          const parts = String(hhmm || '').split(':');
+          if (parts.length < 2) return null;
+          return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+        }
+
+        function renderPrayerUI() {
+          if (!scheduleData) return;
+          const items = [
+            { name: 'Imsak', time: scheduleData.imsak, track: false },
+            { name: 'Subuh', time: scheduleData.subuh, track: true },
+            { name: 'Dzuhur', time: scheduleData.dzuhur, track: true },
+            { name: 'Ashar', time: scheduleData.ashar, track: true },
+            { name: 'Maghrib', time: scheduleData.maghrib, track: true },
+            { name: 'Isya', time: scheduleData.isya, track: true }
+          ];
+
+          const cur = new Date();
+          const curMin = cur.getHours() * 60 + cur.getMinutes();
+
+          let nextItem = null;
+          let diffMin = 0;
+          for (let i = 0; i < items.length; i++) {
+            if (!items[i].track) continue;
+            const m = parseHHMM(items[i].time);
+            if (m !== null && m > curMin) {
+              nextItem = items[i];
+              diffMin = m - curMin;
+              break;
+            }
+          }
+          if (!nextItem) {
+            nextItem = { name: 'Subuh', time: scheduleData.subuh, tomorrow: true };
+            const subM = parseHHMM(scheduleData.subuh) || 0;
+            diffMin = (24 * 60 - curMin) + subM;
+          }
+
+          const hrs = Math.floor(diffMin / 60);
+          const mins = diffMin % 60;
+          const countdown = hrs > 0 ? (hrs + 'j ' + mins + 'm lagi') : (mins + 'm lagi');
+
+          if (nextLabel) nextLabel.textContent = nextItem.name + ' ' + nextItem.time;
+          if (nextSub) nextSub.textContent = (nextItem.tomorrow ? 'Besok · ' : '') + countdown;
+          if (dateEl && scheduleData.tanggal) {
+            dateEl.textContent = scheduleData.tanggal + ' · Jakarta';
+          }
+
+          if (listEl) {
+            listEl.innerHTML = items.map(it => {
+              const isNext = nextItem && !nextItem.tomorrow && it.name === nextItem.name;
+              return (
+                '<div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg ' +
+                (isNext ? 'bg-emerald-50 border border-emerald-300 font-extrabold text-emerald-900' : 'text-slate-700 font-medium') + '">' +
+                  '<span>' + it.name + (isNext ? ' &bull;' : '') + '</span>' +
+                  '<span class="font-mono">' + (it.time || '--:--') + '</span>' +
+                '</div>'
+              );
+            }).join('');
+          }
+        }
+
+        async function loadPrayerTimes() {
+          try {
+            const cached = JSON.parse(window.localStorage.getItem(CACHE_KEY) || 'null');
+            if (cached && cached.dateKey === todayKey && cached.data) {
+              scheduleData = cached.data;
+              renderPrayerUI();
+              return;
+            }
+          } catch (e) {}
+
+          try {
+            const res = await fetch('https://api.myquran.com/v2/sholat/jadwal/1301/' + yyyy + '/' + mm + '/' + dd);
+            const json = await res.json();
+            if (json && json.status && json.data && json.data.jadwal) {
+              const j = json.data.jadwal;
+              scheduleData = {
+                tanggal: j.tanggal || (dd + '/' + mm + '/' + yyyy),
+                imsak: j.imsak,
+                subuh: j.subuh,
+                dzuhur: j.dzuhur,
+                ashar: j.ashar,
+                maghrib: j.maghrib,
+                isya: j.isya
+              };
+              try { window.localStorage.setItem(CACHE_KEY, JSON.stringify({ dateKey: todayKey, data: scheduleData })); } catch (e) {}
+              renderPrayerUI();
+              return;
+            }
+          } catch (e) {}
+
+          try {
+            const res2 = await fetch('https://api.aladhan.com/v1/timingsByCity?city=Jakarta&country=Indonesia&method=20');
+            const json2 = await res2.json();
+            if (json2 && json2.code === 200 && json2.data && json2.data.timings) {
+              const t = json2.data.timings;
+              const clean = (s) => String(s || '').split(' ')[0];
+              scheduleData = {
+                tanggal: dd + '/' + mm + '/' + yyyy,
+                imsak: clean(t.Imsak),
+                subuh: clean(t.Fajr),
+                dzuhur: clean(t.Dhuhr),
+                ashar: clean(t.Asr),
+                maghrib: clean(t.Maghrib),
+                isya: clean(t.Isha)
+              };
+              try { window.localStorage.setItem(CACHE_KEY, JSON.stringify({ dateKey: todayKey, data: scheduleData })); } catch (e) {}
+              renderPrayerUI();
+              return;
+            }
+          } catch (e) {}
+
+          if (nextSub) nextSub.textContent = 'Offline / gagal muat';
+        }
+
+        loadPrayerTimes();
+        window.setInterval(renderPrayerUI, 60000);
+      }
+
+        document.addEventListener('DOMContentLoaded', () => { init(); initBouncingTai(); initPrayerWidget(); });
       } else {
         init();
       }
